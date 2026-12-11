@@ -1,6 +1,6 @@
 # Mesa autônoma no Fablelight — spec do MVP
 
-Data: 2026-12-10 · Status: rascunho para revisão do Melqui
+Data: 2026-12-10 · Status: aprovada em 2026-12-10
 
 ## Objetivo
 
