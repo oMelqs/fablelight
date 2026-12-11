@@ -1,5 +1,7 @@
 import type { Hono } from 'hono'
 import { db } from '../db'
+import { advance } from '../engine/combat'
+import { tx } from '../engine/core'
 
 const one = (sql: string, ...a: any[]) => db.prepare(sql).get(...a) as any
 const all = (sql: string, ...a: any[]) => db.prepare(sql).all(...a) as any[]
@@ -37,17 +39,8 @@ export default function (api: Hono) {
 
   api.post('/encounters/:id/next', (c) => {
     const id = Number(c.req.param('id'))
-    const enc = one('SELECT * FROM encounters WHERE id = ?', id)
-    if (!enc) return c.json({ error: 'Encontro não encontrado' }, 404)
-    if (enc.active_id) db.prepare('UPDATE combatants SET acted = 1 WHERE id = ?').run(enc.active_id)
-    const pick = () => one('SELECT id FROM combatants WHERE encounter_id = ? AND acted = 0 AND hidden = 0 ORDER BY ord, id LIMIT 1', id)
-    let next = pick()
-    if (!next) {
-      db.prepare('UPDATE combatants SET acted = 0 WHERE encounter_id = ?').run(id)
-      db.prepare('UPDATE encounters SET round = round + 1 WHERE id = ?').run(id)
-      next = pick()
-    }
-    db.prepare('UPDATE encounters SET active_id = ? WHERE id = ?').run(next?.id ?? null, id)
+    if (!one('SELECT id FROM encounters WHERE id = ?', id)) return c.json({ error: 'Encontro não encontrado' }, 404)
+    tx(() => advance(id))
     return c.json(encounterOut(id))
   })
 

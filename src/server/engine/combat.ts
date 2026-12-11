@@ -1,5 +1,5 @@
 import { db } from '../db'
-import { characters, combat, EngineError, fail, int, log, pick, saveData, sgn, systemOf, type Comb, type Ctx, type OpResult } from './core'
+import { characters, combat, combatants, EngineError, fail, int, log, one, pick, saveData, sgn, systemOf, type Comb, type Ctx, type OpResult } from './core'
 import { norm } from '../../shared/text'
 
 type Amount = { target?: string; amount?: unknown }
@@ -48,4 +48,53 @@ export function pv(ctx: Ctx, a: Amount & { set?: boolean }): OpResult {
   return { entry: log(ctx, 'combat', `${p.name} ${sgn(after - r.cur)} PV`, {
     type: 'hp', name: p.name, before: r.cur, after, max: r.max, undo: { character_id: p.id, key: 'pv', cur: r.cur },
   }) }
+}
+
+export function cond(ctx: Ctx, a: { target?: string; cond?: string }): OpResult {
+  const { rows } = combat(ctx)
+  const known = systemOf(ctx.campaignId).conditions ?? []
+  const text = String(a.target ?? '').trim()
+  let c: Comb, raw: string
+  if (a.cond == null) {
+    const q = norm(text)
+    const hit = rows.filter((x) => q.startsWith(norm(x.name))).sort((x, y) => y.name.length - x.name.length)[0]
+    if (!hit) fail('Informe o alvo e a condição. Alvos: ' + rows.map((x) => x.name).join(', ') + '.')
+    c = hit
+    raw = text.slice(c.name.length).trim()
+  } else {
+    c = pick(text, rows, (x) => x.name, 'o alvo')
+    raw = String(a.cond).trim()
+  }
+  if (!raw) fail('Qual condição? ' + known.join(', ') + '.')
+  const exact = known.find((x) => norm(x) === norm(raw))
+  const m = known.filter((x) => norm(x).includes(norm(raw)))
+  if (!exact && m.length > 1) fail('Qual delas? ' + m.join(', ') + '.')
+  const name = exact ?? (m.length === 1 ? m[0] : raw)
+  const had = c.conditions.includes(name)
+  db.prepare('UPDATE combatants SET conditions = ? WHERE id = ?').run(JSON.stringify(had ? c.conditions.filter((x) => x !== name) : [...c.conditions, name]), c.id)
+  return { entry: log(ctx, 'combat', `${c.name} ${had ? 'sem' : 'com'} ${name}`, { type: 'cond', name: c.name, cond: name, on: !had }) }
+}
+
+/** Marks the active combatant as acted and picks the next one; a new round starts when everyone acted. */
+export function advance(encId: number) {
+  const enc = one('SELECT * FROM encounters WHERE id = ?', encId)
+  if (enc.active_id) db.prepare('UPDATE combatants SET acted = 1 WHERE id = ?').run(enc.active_id)
+  const next = () => one('SELECT id FROM combatants WHERE encounter_id = ? AND acted = 0 AND hidden = 0 ORDER BY ord, id LIMIT 1', encId)
+  let n = next()
+  if (!n) {
+    db.prepare('UPDATE combatants SET acted = 0 WHERE encounter_id = ?').run(encId)
+    db.prepare('UPDATE encounters SET round = round + 1 WHERE id = ?').run(encId)
+    n = next()
+  }
+  db.prepare('UPDATE encounters SET active_id = ? WHERE id = ?').run(n?.id ?? null, encId)
+}
+
+export function turno(ctx: Ctx): OpResult {
+  const { enc: before } = combat(ctx)
+  advance(before.id)
+  const enc = one('SELECT * FROM encounters WHERE id = ?', before.id)
+  const rows = combatants(before.id)
+  const cur = rows.find((x) => x.id === enc.active_id)
+  const order = rows.map((x) => ({ name: x.name, state: x.id === enc.active_id ? 'a' : x.hidden || x.acted ? 'd' : '' }))
+  return { entry: log(ctx, 'combat', cur ? `Turno de ${cur.name}` : 'Turno', { type: 'turn', round: enc.round, name: cur?.name, newRound: enc.round > before.round, order }) }
 }

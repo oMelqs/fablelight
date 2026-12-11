@@ -148,3 +148,37 @@ test('pv funciona sem encontro e exige o recurso PV no sistema', async () => {
   const r = await json(await req('POST', `/api/campaigns/${camp.id}/acao`, { op: 'pv', args: { target: 'cid', amount: 1 } }))
   assert.equal(r.error, 'O sistema não tem o recurso PV.')
 })
+
+test('cond liga e desliga, aceita texto cru do comando ou alvo + condição', async () => {
+  const m = await mesa()
+  let { entry } = await json(await m.acao('cond', { target: 'Carniçal caido' }))
+  assert.equal(entry.text, 'Carniçal com Caído')
+  assert.deepEqual(entry.data, { type: 'cond', name: 'Carniçal', cond: 'Caído', on: true })
+  assert.deepEqual((await m.combs())[0].conditions, ['Caído'])
+  ;({ entry } = await json(await m.acao('cond', { target: 'carn', cond: 'CAÍDO' })))
+  assert.equal(entry.text, 'Carniçal sem Caído')
+  assert.deepEqual((await m.combs())[0].conditions, [])
+  await m.acao('cond', { target: 'ana', cond: 'Sangrando' })
+  assert.deepEqual((await m.combs())[1].conditions, ['Sangrando'])
+})
+
+test('cond: erros de hoje', async () => {
+  const m = await mesa()
+  assert.equal(await m.erro('cond', { target: 'zzz caído' }), 'Informe o alvo e a condição. Alvos: Carniçal, Ana.')
+  assert.equal(await m.erro('cond', { target: 'Carniçal' }), 'Qual condição? −1 passo Físico, −1 passo Mente, −1 passo Espírito, Sem ação, Caído, Preso.')
+  assert.equal(await m.erro('cond', { target: 'Carniçal passo' }), 'Qual delas? −1 passo Físico, −1 passo Mente, −1 passo Espírito.')
+})
+
+test('turno avança, pula escondidos, vira a rodada e registra a ordem', async () => {
+  const m = await mesa()
+  let { entry } = await json(await m.acao('turno'))
+  assert.equal(entry.text, 'Turno de Carniçal')
+  assert.deepEqual(entry.data, { type: 'turn', round: 1, name: 'Carniçal', newRound: false, order: [{ name: 'Carniçal', state: 'a' }, { name: 'Ana', state: '' }] })
+  ;({ entry } = await json(await m.acao('turno')))
+  assert.equal(entry.text, 'Turno de Ana')
+  assert.deepEqual(entry.data.order, [{ name: 'Carniçal', state: 'd' }, { name: 'Ana', state: 'a' }])
+  ;({ entry } = await json(await m.acao('turno')))
+  assert.equal(entry.data.round, 2)
+  assert.equal(entry.data.newRound, true)
+  assert.equal(entry.data.name, 'Carniçal')
+})
