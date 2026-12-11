@@ -43,6 +43,25 @@ async function combat(ctx: CmdCtx) {
 }
 const L = (ctx: CmdCtx, kind: Parameters<typeof logEvent>[0], text: string, data: Record<string, any>) => logEvent(kind, text, { ...data, cmd: ctx.cmd })
 
+/** "/teste ana luta dt dificil +d4": character, then the skill (or attribute) word, then dt, bonus dice (+d4) and modifier (+2). */
+export function testeArgs(arg: string, skills: { label: string }[]) {
+  const toks = arg.trim().split(/\s+/).filter(Boolean)
+  const bonus = toks.filter((t) => /^\+d\d+$/i.test(t)).map((t) => t.slice(1).toLowerCase())
+  const mods = toks.filter((t) => /^[+\-−]\d+$/.test(t)).map((t) => Number(t.replace('−', '-')))
+  const rest = toks.filter((t) => !/^\+d\d+$/i.test(t) && !/^[+\-−]\d+$/.test(t))
+  const i = rest.findIndex((t) => norm(t) === 'dt')
+  const head = i >= 0 ? rest.slice(0, i) : rest
+  if (head.length < 2) throw new Error('Informe o personagem e a perícia. Ex.: /teste ana luta dt 10 +d4')
+  const w = head.pop()!
+  const isSkill = skills.some((s) => norm(s.label).startsWith(norm(w)))
+  return {
+    character: head.join(' '), [isSkill ? 'skill' : 'attribute']: w,
+    ...(i >= 0 ? { dt: rest.slice(i + 1).join(' ') } : {}),
+    ...(bonus.length ? { bonus } : {}),
+    ...(mods.length ? { modifier: mods.reduce((a, b) => a + b, 0) } : {}),
+  }
+}
+
 export async function nextTurn(ctx: CmdCtx) { await act('turno', {}, ctx.cmd) }
 
 export interface Cmd { u: string; d: string; arg?: 'alvo' | 'pc' | 'cena' | 'cond' | 'layout' | 'abrir'; run: (arg: string, ctx: CmdCtx) => Promise<string | void> }
@@ -64,6 +83,9 @@ export const COMMANDS: Record<string, Cmd> = {
     await act('cond', { target: a }, ctx.cmd)
   } },
   turno: { u: '/turno', d: 'Passa para o próximo turno', run: (_a, ctx) => nextTurn(ctx) },
+  teste: { u: '/teste <pj> <perícia|atributo> [dt n] [+d4…]', d: 'Rola o teste no servidor: atributo + perícia + dados de bônus', async run(a, ctx) {
+    await act('teste', testeArgs(a, ctx.system?.config?.skills ?? []), ctx.cmd)
+  } },
   rodada: { u: '/rodada [n|=n]', d: 'Avança a rodada, ou ajusta o contador', async run(a, ctx) {
     const { id, enc, rows } = await combat(ctx)
     const { n, abs } = tail(a)
