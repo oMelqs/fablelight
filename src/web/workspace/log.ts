@@ -1,4 +1,4 @@
-import { create, list, update } from '../api'
+import { create, list, postJson, update } from '../api'
 import { rollData } from '../../shared/dice'
 import type { LogEntry, LogKind } from '../../shared/types'
 import { emit, listen, lsGet, lsSet } from './util'
@@ -34,23 +34,25 @@ export async function activeEncounterId(cid: number): Promise<number | null> {
 }
 export const combatChanged = () => emit('rpgtable:combat-changed')
 
+/** Runs an engine op on the server (src/server/engine) and shows its log entry. */
+export async function act<T = unknown>(op: string, args: Record<string, unknown>, cmd?: string): Promise<{ entry: LogEntry; result?: T }> {
+  if (!ctx) throw new Error('Nenhuma campanha aberta.')
+  const r = await postJson<{ entry: LogEntry; result?: T }>(`/api/campaigns/${ctx.campaignId}/acao`, {
+    op, args, cmd, session_id: ctx.sessionId, encounter_id: Number(lsGet(encKey(ctx.campaignId))) || null,
+  })
+  emit(EV, { type: 'add', entry: r.entry })
+  combatChanged()
+  return r
+}
+
 /** Reverts the most recent log entry that carries data.undo. Returns a short description, or null if nothing to undo. */
 export async function undoLast(): Promise<string | null> {
   if (!ctx) return null
-  const rows = await list<LogEntry>('log_entries', { campaign_id: ctx.campaignId })
-  const e = [...rows].reverse().find((r) => r.data?.undo && !r.data.undone)
-  if (!e) return null
-  const u = e.data.undo as { combatant_id?: number; hp_cur?: number; character_id?: number; key?: string; cur?: number }
-  if (u.combatant_id) await update('combatants', u.combatant_id, { hp_cur: u.hp_cur })
-  else if (u.character_id && u.key) {
-    const rows2 = await list<any>('characters', { campaign_id: ctx.campaignId })
-    const ch = rows2.find((c) => c.id === u.character_id)
-    if (ch) await update('characters', ch.id, { data: { ...ch.data, resources: { ...ch.data.resources, [u.key]: { ...ch.data.resources?.[u.key], cur: u.cur } } } })
-  }
-  const entry = await update<LogEntry>('log_entries', e.id, { data: { ...e.data, undone: true } })
+  const { entry } = await postJson<{ entry: LogEntry | null }>(`/api/campaigns/${ctx.campaignId}/desfazer`)
+  if (!entry) return null
   emit(EV, { type: 'update', entry })
   combatChanged()
-  return e.text
+  return entry.text
 }
 
 /* ---------- scenes ---------- */

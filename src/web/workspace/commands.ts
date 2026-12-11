@@ -1,15 +1,14 @@
-import { create, get, list, postJson, update } from '../api'
+import { create, get, list, update } from '../api'
 import { evaluate, rollVirtual } from '../../shared/dice'
 import type { Die, System } from '../../shared/types'
 import { PANEL_TITLES, type Items } from './data'
 import type { OpenSpec } from './ctx'
 import type { PanelType } from './layout'
-import { activeEncounterId, combatChanged, enterScene, logEvent, rollData } from './log'
+import { act, activeEncounterId, combatChanged, enterScene, logEvent, rollData } from './log'
 import { norm, pickOne } from '../../shared/text'
 
 interface Comb { id: number; name: string; hp_cur: number; hp_max: number; armor: number; conditions: string[]; acted: number; hidden: number }
 interface Enc { id: number; round: number; active_id: number | null }
-interface Pc { id: number; name: string; kind: string; data: { resources?: Record<string, { cur: number; max: number }> } }
 
 export interface CmdCtx {
   campaignId: number
@@ -20,8 +19,6 @@ export interface CmdCtx {
   preset: (name: string) => boolean
   layoutNames: string[]
 }
-
-const sgn = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n)
 
 /** Splits a trailing number: "carniçal 1 5" -> rest "carniçal 1", n 5. "=7" sets exactly, "+3"/"-3" are signed. */
 function tail(arg: string) {
@@ -46,81 +43,25 @@ async function combat(ctx: CmdCtx) {
 }
 const L = (ctx: CmdCtx, kind: Parameters<typeof logEvent>[0], text: string, data: Record<string, any>) => logEvent(kind, text, { ...data, cmd: ctx.cmd })
 
-async function hp(ctx: CmdCtx, c: Comb, after: number, extra: Record<string, any> = {}) {
-  const before = c.hp_cur
-  await update('combatants', c.id, { hp_cur: after })
-  combatChanged()
-  await L(ctx, 'combat', `${c.name} ${after >= before ? '+' : '−'}${Math.abs(after - before)} PV`, {
-    type: 'hp', name: c.name, combatant_id: c.id, before, after, max: c.hp_max, undo: { combatant_id: c.id, hp_cur: before }, ...extra,
-  })
-}
-
-async function order(ctx: CmdCtx, encId: number) {
-  const [enc, rows] = await Promise.all([get<Enc>('encounters', encId), list<Comb>('combatants', { encounter_id: encId })])
-  return { enc, rows, order: rows.map((x) => ({ name: x.name, state: x.id === enc.active_id ? 'a' : x.hidden || x.acted ? 'd' : '' })) }
-}
-
-export async function nextTurn(ctx: CmdCtx) {
-  const { id, enc: before } = await combat(ctx)
-  await postJson(`/api/encounters/${id}/next`)
-  const { enc, rows, order: ord } = await order(ctx, id)
-  const cur = rows.find((x) => x.id === enc.active_id)
-  combatChanged()
-  await L(ctx, 'combat', cur ? `Turno de ${cur.name}` : 'Turno', { type: 'turn', round: enc.round, name: cur?.name, newRound: enc.round > before.round, order: ord })
-}
+export async function nextTurn(ctx: CmdCtx) { await act('turno', {}, ctx.cmd) }
 
 export interface Cmd { u: string; d: string; arg?: 'alvo' | 'pc' | 'cena' | 'cond' | 'layout' | 'abrir'; run: (arg: string, ctx: CmdCtx) => Promise<string | void> }
 
 export const COMMANDS: Record<string, Cmd> = {
   dano: { u: '/dano <alvo> <n>', d: 'Aplica dano descontando a armadura (mínimo 1)', arg: 'alvo', async run(a, ctx) {
-    const { rest, n } = tail(a); const v = need(n)
-    if (v <= 0) throw new Error('O dano precisa ser maior que zero.')
-    const { rows } = await combat(ctx)
-    const c = pickOne(rest || '', rows, (x) => x.name, 'o alvo')
-    const eff = Math.max(1, v - c.armor)
-    await hp(ctx, c, Math.max(0, c.hp_cur - eff), { amount: v, armor: c.armor, sub: `${v} de dano${c.armor ? ` − ${c.armor} de armadura = ${eff}` : ''}` })
+    const { rest, n } = tail(a)
+    await act('dano', { target: rest, amount: need(n) }, ctx.cmd)
   } },
   cura: { u: '/cura <alvo> <n>', d: 'Recupera PV até o máximo', arg: 'alvo', async run(a, ctx) {
-    const { rest, n } = tail(a); const v = need(n)
-    if (v <= 0) throw new Error('A cura precisa ser maior que zero.')
-    const { rows } = await combat(ctx)
-    const c = pickOne(rest, rows, (x) => x.name, 'o alvo')
-    await hp(ctx, c, c.hp_max ? Math.min(c.hp_max, c.hp_cur + v) : c.hp_cur + v, { amount: v })
+    const { rest, n } = tail(a)
+    await act('cura', { target: rest, amount: need(n) }, ctx.cmd)
   } },
   pv: { u: '/pv <alvo> <n|=n>', d: 'Soma ou define PV direto, sem armadura', arg: 'alvo', async run(a, ctx) {
-    const { rest, n, abs } = tail(a); const v = need(n)
-    let comb: Awaited<ReturnType<typeof combat>> | null = null
-    try { comb = await combat(ctx) } catch {}
-    const pcs = (await list<Pc>('characters', { campaign_id: ctx.campaignId })).filter((p) => p.kind === 'pc')
-    const k = norm(rest)
-    const inComb = comb?.rows.filter((x) => norm(x.name).includes(k)) ?? []
-    if (k && inComb.length >= 1 && comb) {
-      const c = pickOne(rest, comb.rows, (x) => x.name, 'o alvo')
-      const after = Math.max(0, c.hp_max ? Math.min(c.hp_max, abs ? v : c.hp_cur + v) : abs ? v : c.hp_cur + v)
-      return hp(ctx, c, after)
-    }
-    const p = pickOne(rest, pcs, (x) => x.name, 'o alvo')
-    if (!ctx.system?.config.resources?.some((x) => x.key === 'pv')) throw new Error('O sistema não tem o recurso PV.')
-    const r = p.data.resources?.pv ?? { cur: 0, max: 0 }
-    const after = Math.max(0, Math.min(r.max || Infinity, abs ? v : r.cur + v))
-    await update('characters', p.id, { data: { ...p.data, resources: { ...p.data.resources, pv: { ...r, cur: after } } } })
-    combatChanged()
-    await L(ctx, 'combat', `${p.name} ${sgn(after - r.cur)} PV`, { type: 'hp', name: p.name, before: r.cur, after, max: r.max, undo: { character_id: p.id, key: 'pv', cur: r.cur } })
+    const { rest, n, abs } = tail(a)
+    await act('pv', { target: rest, amount: need(n), set: abs }, ctx.cmd)
   } },
   cond: { u: '/cond <alvo> <condição>', d: 'Liga ou desliga uma condição', arg: 'cond', async run(a, ctx) {
-    const { rows } = await combat(ctx)
-    const q = norm(a.trim())
-    const c = rows.filter((x) => q.startsWith(norm(x.name))).sort((x, y) => y.name.length - x.name.length)[0]
-    if (!c) throw new Error('Informe o alvo e a condição. Alvos: ' + rows.map((x) => x.name).join(', ') + '.')
-    const raw = a.trim().slice(c.name.length).trim()
-    if (!raw) throw new Error('Qual condição? ' + (ctx.system?.config.conditions ?? []).join(', ') + '.')
-    const known = ctx.system?.config.conditions ?? []
-    const m = known.filter((x) => norm(x).includes(norm(raw)))
-    const cond = known.find((x) => norm(x) === norm(raw)) ?? (m.length === 1 ? m[0] : m.length > 1 ? (() => { throw new Error('Qual delas? ' + m.join(', ') + '.') })() : raw)
-    const had = c.conditions.includes(cond)
-    await update('combatants', c.id, { conditions: had ? c.conditions.filter((x) => x !== cond) : [...c.conditions, cond] })
-    combatChanged()
-    await L(ctx, 'combat', `${c.name} ${had ? 'sem' : 'com'} ${cond}`, { type: 'cond', name: c.name, cond, on: !had })
+    await act('cond', { target: a }, ctx.cmd)
   } },
   turno: { u: '/turno', d: 'Passa para o próximo turno', run: (_a, ctx) => nextTurn(ctx) },
   rodada: { u: '/rodada [n|=n]', d: 'Avança a rodada, ou ajusta o contador', async run(a, ctx) {
