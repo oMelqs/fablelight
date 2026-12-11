@@ -1,10 +1,11 @@
 import { db } from '../db'
 import type { LogEntry } from '../../shared/types'
+import { dar_item, dar_xp, tirar_item } from './character'
 import { cond, cura, dano, pv, turno } from './combat'
 import { characters, logRow, one, parse, saveData, type Ctx, type OpResult } from './core'
 
 /** Every rule the GM screen and (from phase 2) the narrator can call. Keys are the tool names. */
-export const OPS: Record<string, (ctx: Ctx, args: any) => OpResult> = { dano, cura, pv, cond, turno }
+export const OPS: Record<string, (ctx: Ctx, args: any) => OpResult> = { dano, cura, pv, cond, turno, dar_item, tirar_item, dar_xp }
 
 /** Reverts the most recent log entry that carries data.undo. Same rules the browser used. */
 export function undoLast(campaignId: number): LogEntry | null {
@@ -16,7 +17,8 @@ export function undoLast(campaignId: number): LogEntry | null {
   if (u.combatant_id) db.prepare('UPDATE combatants SET hp_cur = ? WHERE id = ?').run(u.hp_cur, u.combatant_id)
   else if (u.character_id) {
     const ch = characters(campaignId).find((c) => c.id === u.character_id)
-    if (ch && u.key) saveData(ch.id, { ...ch.data, resources: { ...ch.data.resources, [u.key]: { ...ch.data.resources?.[u.key], cur: u.cur } } })
+    if (ch && u.field) saveData(ch.id, { ...ch.data, [u.field]: u.value })
+    else if (ch && u.key) saveData(ch.id, { ...ch.data, resources: { ...ch.data.resources, [u.key]: { ...ch.data.resources?.[u.key], cur: u.cur } } })
   }
   db.prepare('UPDATE log_entries SET data = ? WHERE id = ?').run(JSON.stringify({ ...data, undone: true }), row.id)
   return logRow(row.id)

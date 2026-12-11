@@ -148,7 +148,7 @@ POST /api/books/:id/import         (re)extrai texto e indexa
 GET  /api/search?q=&campaign_id=   busca FTS em livros + notas + criaturas + cenas; devolve trechos com destaque
 POST /api/encounters/:id/add       { creature_id | character_id, count? } → cria combatentes copiando PV
 POST /api/encounters/:id/next      avança turno/rodada (marca acted, round++ quando todos agiram)
-POST /api/campaigns/:id/acao       { op, args, cmd?, session_id?, encounter_id? } → { entry, result? }; ops: dano, cura, pv, cond, turno, teste, dar_item, tirar_item, dar_xp
+POST /api/campaigns/:id/acao       { op, args, cmd?, session_id?, encounter_id? } → { entry, result? }; ops: dano, cura, pv, cond, turno, dar_item, tirar_item, dar_xp
 POST /api/campaigns/:id/desfazer   desfaz o último efeito com undo → { entry | null }
 POST /api/campaigns/:id/duplicate-creature/:creatureId   copia criatura da biblioteca para a campanha
 GET  /api/mesa  /  POST /api/mesa  estado da tela da TV

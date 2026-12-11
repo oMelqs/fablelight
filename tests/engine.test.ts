@@ -200,3 +200,55 @@ test('desfazer volta o último efeito com undo, pulando os que não têm', async
   assert.equal(await desfazer(), null)
   assert.deepEqual((await m.combs())[0].conditions, ['Caído'])
 })
+
+test('dar_item soma no mesmo item e tirar_item tira até sumir', async () => {
+  const m = await mesa()
+  let { entry } = await json(await m.acao('dar_item', { character: 'ana', name: 'Corda' }))
+  assert.equal(entry.text, 'Ana recebe 1× Corda')
+  assert.equal(entry.kind, 'system')
+  await m.acao('dar_item', { character: 'ana', name: 'corda', qty: 2, notes: '10 m' })
+  assert.deepEqual((await m.char()).data.inventory, [{ name: 'Corda', qty: 3, notes: '10 m' }])
+  ;({ entry } = await json(await m.acao('tirar_item', { character: 'ana', name: 'cord', qty: 2 })))
+  assert.equal(entry.text, 'Ana perde 2× Corda')
+  assert.deepEqual((await m.char()).data.inventory, [{ name: 'Corda', qty: 1, notes: '10 m' }])
+  await m.acao('tirar_item', { character: 'ana', name: 'corda' })
+  assert.deepEqual((await m.char()).data.inventory, [])
+})
+
+test('itens: erros', async () => {
+  const m = await mesa()
+  assert.equal(await m.erro('tirar_item', { character: 'ana', name: 'Espada' }), 'Nada encontrado para “Espada”. Opções: (nenhuma).')
+  await m.acao('dar_item', { character: 'ana', name: 'Tocha', qty: 2 })
+  assert.equal(await m.erro('tirar_item', { character: 'ana', name: 'tocha', qty: 5 }), 'Ana só tem 2× Tocha.')
+  assert.equal(await m.erro('dar_item', { character: 'ana', name: 'Tocha', qty: 0 }), 'A quantidade precisa ser um inteiro maior que zero.')
+  assert.equal(await m.erro('dar_item', { character: 'ana', name: '  ' }), 'Informe o item.')
+  assert.equal(await m.erro('dar_item', { character: 'zé', name: 'Tocha' }), 'Nada encontrado para “zé”. Opções: Ana.')
+})
+
+test('dar_xp soma, não fica negativo, e zero é erro', async () => {
+  const m = await mesa()
+  let { entry } = await json(await m.acao('dar_xp', { character: 'ana', amount: 10 }))
+  assert.equal(entry.text, 'Ana +10 XP')
+  ;({ entry } = await json(await m.acao('dar_xp', { character: 'ana', amount: -15 })))
+  assert.equal(entry.text, 'Ana −10 XP')
+  assert.equal((await m.char()).data.xp, 0)
+  assert.equal(await m.erro('dar_xp', { character: 'ana', amount: 0 }), 'O XP precisa ser diferente de zero.')
+})
+
+test('desfazer item ou XP troca só aquele campo da ficha', async () => {
+  const m = await mesa()
+  const desfazer = () => req('POST', `/api/campaigns/${m.camp.id}/desfazer`)
+  await m.acao('dar_item', { character: 'ana', name: 'Corda' })
+  await m.acao('dar_xp', { character: 'ana', amount: 5 })
+  const d = (await m.char()).data
+  await req('PATCH', `/api/characters/${m.pc.id}`, { data: { ...d, resources: { pv: { cur: 1, max: 9 } } } }) // mestre edita a ficha
+  await desfazer()
+  let now = (await m.char()).data
+  assert.equal(now.xp, 0)
+  assert.deepEqual(now.inventory, [{ name: 'Corda', qty: 1 }])
+  assert.equal(now.resources.pv.cur, 1)
+  await desfazer()
+  now = (await m.char()).data
+  assert.deepEqual(now.inventory, [])
+  assert.equal(now.resources.pv.cur, 1)
+})
