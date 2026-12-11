@@ -14,6 +14,7 @@ import booksRoutes from './routes/books'
 import audioRoutes from './routes/audio'
 import prepRoutes from './routes/prep'
 import hubRoutes from './routes/hub'
+import engineRoutes from './routes/engine'
 // -----------------------------------------
 
 seedDefaults()
@@ -42,6 +43,7 @@ booksRoutes(api)
 audioRoutes(api)
 prepRoutes(api)
 hubRoutes(api)
+engineRoutes(api)
 // -------------------------------------------------------------------------
 
 api.route('/', crud)

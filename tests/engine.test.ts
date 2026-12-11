@@ -1,0 +1,109 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+process.env.RPGTABLE_DB = join(mkdtempSync(join(tmpdir(), 'rpgtable-')), 'engine.db')
+const { app } = await import('../src/server/app')
+const req = (method: string, path: string, body?: unknown) =>
+  app.request(path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+const json = async (r: Response) => r.json() as Promise<any>
+
+/** Campanha nova (sistema 1 = Núcleo d4–d12, sistema 2 = D20) com o encontro "Emboscada":
+ *  Carniçal (7 PV, armadura 2) e Ana (PJ, 4/9 PV, armadura 0), nessa ordem. */
+async function mesa(system_id = 1) {
+  const camp = await json(await req('POST', '/api/campaigns', { system_id, name: 'E' }))
+  const cr = await json(await req('POST', '/api/creatures', { system_id, name: 'Carniçal', stats: { hp: 7, armor: 2 } }))
+  const pc = await json(await req('POST', '/api/characters', { campaign_id: camp.id, name: 'Ana', data: { resources: { pv: { cur: 4, max: 9 } } } }))
+  const enc = await json(await req('POST', '/api/encounters', { campaign_id: camp.id, name: 'Emboscada' }))
+  await req('POST', `/api/encounters/${enc.id}/add`, { creature_id: cr.id })
+  await req('POST', `/api/encounters/${enc.id}/add`, { character_id: pc.id })
+  const acao = (op: string, args: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
+    req('POST', `/api/campaigns/${camp.id}/acao`, { op, args, ...extra })
+  const erro = async (op: string, args: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => {
+    const r = await acao(op, args, extra)
+    assert.equal(r.status, 400)
+    return (await json(r)).error as string
+  }
+  const combs = async () => (await json(await req('GET', `/api/combatants?encounter_id=${enc.id}`))) as any[]
+  const char = async (id = pc.id) => json(await req('GET', `/api/characters/${id}`))
+  const logs = async () => (await json(await req('GET', `/api/log_entries?campaign_id=${camp.id}`))) as any[]
+  return { camp, enc, pc, acao, erro, combs, char, logs }
+}
+
+test('dano desconta a armadura, mínimo 1, não passa de 0, e registra com undo', async () => {
+  const m = await mesa()
+  const r = await m.acao('dano', { target: 'carnical', amount: 5 }, { cmd: '/dano carnical 5' })
+  assert.equal(r.status, 200)
+  const { entry } = await json(r)
+  const [carn] = await m.combs()
+  assert.equal(carn.hp_cur, 4)
+  assert.equal(entry.kind, 'combat')
+  assert.equal(entry.text, 'Carniçal −3 PV')
+  assert.deepEqual(entry.data, {
+    type: 'hp', name: 'Carniçal', combatant_id: carn.id, before: 7, after: 4, max: 7,
+    undo: { combatant_id: carn.id, hp_cur: 7 }, amount: 5, armor: 2, sub: '5 de dano − 2 de armadura = 3', cmd: '/dano carnical 5',
+  })
+  await m.acao('dano', { target: 'carn', amount: 1 })
+  assert.equal((await m.combs())[0].hp_cur, 3)
+  await m.acao('dano', { target: 'carn', amount: 50 })
+  assert.equal((await m.combs())[0].hp_cur, 0)
+  assert.equal((await m.logs()).length, 3)
+})
+
+test('dano aceita número em texto', async () => {
+  const m = await mesa()
+  assert.equal((await m.acao('dano', { target: 'ana', amount: '2' })).status, 200)
+  assert.equal((await m.combs())[1].hp_cur, 2)
+  assert.equal(await m.erro('dano', { target: 'ana', amount: 'abc' }), 'Falta o número.')
+})
+
+test('dano: erros com a mensagem de hoje, sem gravar nada', async () => {
+  const m = await mesa()
+  assert.equal(await m.erro('dano', { target: 'carn' }), 'Falta o número.')
+  assert.equal(await m.erro('dano', { target: 'carn', amount: 0 }), 'O dano precisa ser maior que zero.')
+  assert.equal(await m.erro('dano', { target: 'zumbi', amount: 2 }), 'Nada encontrado para “zumbi”. Opções: Carniçal, Ana.')
+  assert.equal(await m.erro('dano', { target: '', amount: 2 }), 'Informe o alvo. Opções: Carniçal, Ana.')
+  assert.equal((await m.logs()).length, 0)
+  assert.equal((await m.combs())[0].hp_cur, 7)
+})
+
+test('cura até o máximo', async () => {
+  const m = await mesa()
+  const { entry } = await json(await m.acao('cura', { target: 'ana', amount: 3 }))
+  assert.equal(entry.text, 'Ana +3 PV')
+  assert.equal(entry.data.amount, 3)
+  await m.acao('cura', { target: 'ana', amount: 10 })
+  assert.equal((await m.combs())[1].hp_cur, 9)
+  assert.equal(await m.erro('cura', { target: 'ana', amount: -1 }), 'A cura precisa ser maior que zero.')
+})
+
+test('acao: op desconhecida, campanha inexistente, sem encontro, encontro vazio', async () => {
+  const m = await mesa()
+  assert.equal(await m.erro('constructor'), 'Ação desconhecida: constructor')
+  assert.equal((await req('POST', '/api/campaigns/999999/acao', { op: 'dano', args: {} })).status, 404)
+  const vazia = await json(await req('POST', '/api/campaigns', { system_id: 1, name: 'V' }))
+  const r = await json(await req('POST', `/api/campaigns/${vazia.id}/acao`, { op: 'dano', args: { target: 'x', amount: 1 } }))
+  assert.equal(r.error, 'Nenhum encontro ativo. Crie um no explorador.')
+  await req('POST', '/api/encounters', { campaign_id: vazia.id, name: 'Vazio' })
+  const r2 = await json(await req('POST', `/api/campaigns/${vazia.id}/acao`, { op: 'dano', args: { target: 'x', amount: 1 } }))
+  assert.equal(r2.error, 'O encontro ativo não tem combatentes.')
+})
+
+test('encounter_id escolhe o encontro; id inválido ou de outra campanha cai no último', async () => {
+  const m = await mesa()
+  const outra = await mesa()
+  await req('POST', '/api/encounters', { campaign_id: m.camp.id, name: 'Depois' }) // último, vazio
+  assert.equal(await m.erro('dano', { target: 'ana', amount: 1 }), 'O encontro ativo não tem combatentes.')
+  assert.equal((await m.acao('dano', { target: 'ana', amount: 1 }, { encounter_id: m.enc.id })).status, 200)
+  assert.equal(await m.erro('dano', { target: 'ana', amount: 1 }, { encounter_id: outra.enc.id }), 'O encontro ativo não tem combatentes.')
+  assert.equal(await m.erro('dano', { target: 'ana', amount: 1 }, { encounter_id: 999999 }), 'O encontro ativo não tem combatentes.')
+})
+
+test('session_id vai para a entrada do registro', async () => {
+  const m = await mesa()
+  const s = await json(await req('POST', '/api/sessions', { campaign_id: m.camp.id, number: 1 }))
+  const { entry } = await json(await m.acao('dano', { target: 'ana', amount: 1 }, { session_id: s.id }))
+  assert.equal(entry.session_id, s.id)
+})
