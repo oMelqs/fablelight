@@ -107,3 +107,44 @@ test('session_id vai para a entrada do registro', async () => {
   const { entry } = await json(await m.acao('dano', { target: 'ana', amount: 1 }, { session_id: s.id }))
   assert.equal(entry.session_id, s.id)
 })
+
+test('pv em combatente: soma ou define, sem armadura, entre 0 e o máximo', async () => {
+  const m = await mesa()
+  const { entry } = await json(await m.acao('pv', { target: 'carn', amount: 3, set: true }))
+  assert.equal(entry.text, 'Carniçal −4 PV')
+  assert.equal((await m.combs())[0].hp_cur, 3)
+  await m.acao('pv', { target: 'carn', amount: 10 })
+  assert.equal((await m.combs())[0].hp_cur, 7)
+  await m.acao('pv', { target: 'carn', amount: -10 })
+  assert.equal((await m.combs())[0].hp_cur, 0)
+})
+
+test('pv: combatente tem prioridade sobre o PJ de mesmo nome', async () => {
+  const m = await mesa()
+  await m.acao('pv', { target: 'ana', amount: 2 })
+  assert.equal((await m.combs())[1].hp_cur, 6)
+  assert.equal((await m.char()).data.resources.pv.cur, 4)
+})
+
+test('pv em PJ fora do combate mexe na ficha e guarda undo', async () => {
+  const m = await mesa()
+  const b = await json(await req('POST', '/api/characters', { campaign_id: m.camp.id, name: 'Bruno', data: { resources: { pv: { cur: 5, max: 10 } }, xp: 3 } }))
+  const { entry } = await json(await m.acao('pv', { target: 'bruno', amount: 3 }))
+  assert.equal(entry.text, 'Bruno +3 PV')
+  assert.deepEqual(entry.data.undo, { character_id: b.id, key: 'pv', cur: 5 })
+  let d = (await m.char(b.id)).data
+  assert.deepEqual(d.resources.pv, { cur: 8, max: 10 })
+  assert.equal(d.xp, 3)
+  await m.acao('pv', { target: 'bruno', amount: 20, set: true })
+  assert.equal((await m.char(b.id)).data.resources.pv.cur, 10)
+  const z = await json(await m.acao('pv', { target: 'bruno', amount: 0, set: true }))
+  assert.equal(z.entry.text, 'Bruno −10 PV')
+})
+
+test('pv funciona sem encontro e exige o recurso PV no sistema', async () => {
+  const sys = await json(await req('POST', '/api/systems', { name: 'Sem PV', config: { resources: [], conditions: [], roll: { mode: 'sum' } } }))
+  const camp = await json(await req('POST', '/api/campaigns', { system_id: sys.id, name: 'S' }))
+  await req('POST', '/api/characters', { campaign_id: camp.id, name: 'Cid' })
+  const r = await json(await req('POST', `/api/campaigns/${camp.id}/acao`, { op: 'pv', args: { target: 'cid', amount: 1 } }))
+  assert.equal(r.error, 'O sistema não tem o recurso PV.')
+})
