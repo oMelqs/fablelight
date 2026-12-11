@@ -1,11 +1,11 @@
 import { db } from '../db'
 import type { LogEntry } from '../../shared/types'
-import { dar_item, dar_xp, tirar_item } from './character'
+import { dar_item, dar_xp, teste, tirar_item } from './character'
 import { cond, cura, dano, pv, turno } from './combat'
 import { characters, logRow, one, parse, saveData, type Ctx, type OpResult } from './core'
 
 /** Every rule the GM screen and (from phase 2) the narrator can call. Keys are the tool names. */
-export const OPS: Record<string, (ctx: Ctx, args: any) => OpResult> = { dano, cura, pv, cond, turno, dar_item, tirar_item, dar_xp }
+export const OPS: Record<string, (ctx: Ctx, args: any) => OpResult> = { dano, cura, pv, cond, turno, dar_item, tirar_item, dar_xp, teste: (ctx, a) => teste(ctx, a) }
 
 /** Reverts the most recent log entry that carries data.undo. Same rules the browser used. */
 export function undoLast(campaignId: number): LogEntry | null {

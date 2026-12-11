@@ -9,6 +9,8 @@ const { app } = await import('../src/server/app')
 const req = (method: string, path: string, body?: unknown) =>
   app.request(path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
 const json = async (r: Response) => r.json() as Promise<any>
+const { teste } = await import('../src/server/engine/character')
+const seq = (...v: number[]) => () => v.shift() ?? 0
 
 /** Campanha nova (sistema 1 = Núcleo d4–d12, sistema 2 = D20) com o encontro "Emboscada":
  *  Carniçal (7 PV, armadura 2) e Ana (PJ, 4/9 PV, armadura 0), nessa ordem. */
@@ -251,4 +253,62 @@ test('desfazer item ou XP troca só aquele campo da ficha', async () => {
   now = (await m.char()).data
   assert.deepEqual(now.inventory, [])
   assert.equal(now.resources.pv.cur, 1)
+})
+
+test('teste no pool: dado do atributo + dado da perícia, contra DT', async () => {
+  const m = await mesa()
+  await req('PATCH', `/api/characters/${m.pc.id}`, { data: { attributes: { fisico: 8 }, skills: { luta: 6 } } })
+  const { entry, result } = teste({ campaignId: m.camp.id }, { character: 'ana', skill: 'luta', dt: 7 }, seq(0.99, 0)) as any
+  assert.equal(result.total, 9)
+  assert.equal(result.success, true)
+  assert.equal(entry.kind, 'roll')
+  assert.equal(entry.text, 'Teste de Luta: 9')
+  assert.equal(entry.data.who, 'Ana')
+  assert.equal(entry.data.digital, true)
+  assert.deepEqual(entry.data.dice, [{ sides: 8, value: 8, kept: true }, { sides: 6, value: 1, kept: true }])
+  const rolls = await json(await req('GET', `/api/rolls?campaign_id=${m.camp.id}`))
+  assert.equal(rolls.length, 1)
+  assert.equal(rolls[0].label, 'Luta')
+})
+
+test('teste no pool: bônus é dado extra, até 4 rolados e 3 somados', async () => {
+  const m = await mesa()
+  await req('PATCH', `/api/characters/${m.pc.id}`, { data: { attributes: { fisico: 8 }, skills: { luta: 6 } } })
+  // d8=2, d6=3, +d4=4 (Foco), +d6=1 (Esquiva): soma os 3 maiores, 4+3+2 = 9, o 1 é descartado
+  const { entry, result } = teste({ campaignId: m.camp.id }, { character: 'ana', skill: 'luta', bonus: ['d4', 6] }, seq(0.2, 0.4, 0.99, 0)) as any
+  assert.equal(result.total, 9)
+  assert.deepEqual(entry.data.dice.map((d: any) => [d.sides, d.value, d.kept]), [[8, 2, true], [6, 3, true], [4, 4, true], [6, 1, false]])
+  assert.equal(teste({ campaignId: m.camp.id }, { character: 'ana', skill: 'luta', bonus: 'd4' }, seq(0)).entry.data.dice.length, 3)
+  assert.equal(await m.erro('teste', { character: 'ana', skill: 'luta', bonus: ['d4', 'd4', 'd4'] }), 'No máximo 4 dados por teste.')
+  assert.equal(await m.erro('teste', { character: 'ana', skill: 'luta', bonus: 'd7' }), 'Dado de bônus inválido: d7. Use d4, d6, d8, d10, d12.')
+})
+
+test('teste: DT pelo nome, só atributo, erros', async () => {
+  const m = await mesa()
+  await req('PATCH', `/api/characters/${m.pc.id}`, { data: { attributes: { mente: 10 } } })
+  const r = teste({ campaignId: m.camp.id }, { character: 'ana', attribute: 'mente', dt: 'dific' }, seq(0.5)) as any
+  assert.equal(r.entry.data.dt, 10)
+  assert.equal(r.entry.text, 'Teste de Mente: 6')
+  assert.equal(await m.erro('teste', { character: 'ana', skill: 'luta' }), 'Ana não tem dado em Luta.')
+  assert.equal(await m.erro('teste', { character: 'ana', attribute: 'mente', dt: 'impossível' }), 'DT inválida. Use um número ou facil, padrao, dificil, muito dificil, heroica.')
+  assert.equal(await m.erro('teste', { character: 'ana' }), 'Informe a perícia ou o atributo.')
+  assert.match(await m.erro('teste', { character: 'ana', skill: 'voar' }), /^Nada encontrado para “voar”/)
+})
+
+test('teste no d20: um d20 + modificador, dois com vantagem', async () => {
+  const m = await mesa(2)
+  let r = teste({ campaignId: m.camp.id }, { character: 'ana', attribute: 'for', dt: 15, modifier: 3 }, seq(0.5)) as any
+  assert.equal(r.result.total, 14)
+  assert.equal(r.result.success, false)
+  r = teste({ campaignId: m.camp.id }, { character: 'ana', attribute: 'for', advantage: 'adv' }, seq(0.1, 0.9)) as any
+  assert.equal(r.result.total, 19)
+  assert.equal(r.entry.data.dice.length, 2)
+})
+
+test('teste pela API sorteia no servidor', async () => {
+  const m = await mesa()
+  await req('PATCH', `/api/characters/${m.pc.id}`, { data: { attributes: { fisico: 12 }, skills: { luta: 4 } } })
+  const { entry } = await json(await m.acao('teste', { character: 'ana', skill: 'luta', dt: 7 }))
+  for (const d of entry.data.dice) assert.ok(d.value >= 1 && d.value <= d.sides)
+  assert.equal(typeof entry.data.success, 'boolean')
 })
