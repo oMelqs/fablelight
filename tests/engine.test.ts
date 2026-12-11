@@ -182,3 +182,21 @@ test('turno avança, pula escondidos, vira a rodada e registra a ordem', async (
   assert.equal(entry.data.newRound, true)
   assert.equal(entry.data.name, 'Carniçal')
 })
+
+test('desfazer volta o último efeito com undo, pulando os que não têm', async () => {
+  const m = await mesa()
+  const b = await json(await req('POST', '/api/characters', { campaign_id: m.camp.id, name: 'Bruno', data: { resources: { pv: { cur: 5, max: 10 } } } }))
+  const desfazer = async () => (await json(await req('POST', `/api/campaigns/${m.camp.id}/desfazer`))).entry
+  await m.acao('dano', { target: 'carn', amount: 5 })
+  await m.acao('pv', { target: 'bruno', amount: 3 })
+  await m.acao('cond', { target: 'Carniçal caído' })
+  let e = await desfazer()
+  assert.equal(e.text, 'Bruno +3 PV')
+  assert.equal(e.data.undone, true)
+  assert.deepEqual((await m.char(b.id)).data.resources.pv, { cur: 5, max: 10 })
+  e = await desfazer()
+  assert.equal(e.text, 'Carniçal −3 PV')
+  assert.equal((await m.combs())[0].hp_cur, 7)
+  assert.equal(await desfazer(), null)
+  assert.deepEqual((await m.combs())[0].conditions, ['Caído'])
+})

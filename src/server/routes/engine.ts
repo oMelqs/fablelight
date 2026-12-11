@@ -1,5 +1,5 @@
 import type { Hono } from 'hono'
-import { OPS } from '../engine'
+import { OPS, undoLast } from '../engine'
 import { EngineError, one, tx, type Ctx } from '../engine/core'
 
 export default function (api: Hono) {
@@ -13,4 +13,5 @@ export default function (api: Hono) {
     try { return c.json(tx(() => op(ctx, b.args ?? {}))) }
     catch (e) { if (e instanceof EngineError) return c.json({ error: e.message }, 400); throw e }
   })
+  api.post('/campaigns/:id/desfazer', (c) => c.json({ entry: tx(() => undoLast(Number(c.req.param('id')))) }))
 }
