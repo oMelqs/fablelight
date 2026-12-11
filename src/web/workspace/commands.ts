@@ -5,7 +5,7 @@ import { PANEL_TITLES, type Items } from './data'
 import type { OpenSpec } from './ctx'
 import type { PanelType } from './layout'
 import { activeEncounterId, combatChanged, enterScene, logEvent, rollData } from './log'
-import { norm } from './util'
+import { norm, pickOne } from '../../shared/text'
 
 interface Comb { id: number; name: string; hp_cur: number; hp_max: number; armor: number; conditions: string[]; acted: number; hidden: number }
 interface Enc { id: number; round: number; active_id: number | null }
@@ -36,17 +36,6 @@ function tail(arg: string) {
   return { rest: t.join(' '), n, abs, signed }
 }
 const need = (n: number | null): number => { if (n == null) throw new Error('Falta o número.'); return n }
-
-function pickOne<T>(q: string, list: T[], name: (x: T) => string, what: string): T {
-  const k = norm(q.trim())
-  if (!k) throw new Error(`Informe ${what}. Opções: ${list.map(name).join(', ') || '(nenhuma)'}.`)
-  const exact = list.filter((x) => norm(name(x)) === k)
-  if (exact.length === 1) return exact[0]
-  const m = list.filter((x) => norm(name(x)).includes(k))
-  if (m.length === 1) return m[0]
-  if (!m.length) throw new Error(`Nada encontrado para “${q.trim()}”. Opções: ${list.map(name).join(', ') || '(nenhuma)'}.`)
-  throw new Error(`“${q.trim()}” combina com ${m.map(name).join(', ')}. Seja mais específico.`)
-}
 
 async function combat(ctx: CmdCtx) {
   const id = await activeEncounterId(ctx.campaignId)

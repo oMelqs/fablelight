@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { evaluate } from '../src/shared/dice'
+import { evaluate, rollData } from '../src/shared/dice'
 import type { RollRule } from '../src/shared/types'
 
 const pool: RollRule = { mode: 'pool', maxRolled: 4, maxSummed: 3, critical: { pairMin: 6 }, fumble: 'allOnes' }
@@ -52,4 +52,16 @@ test('d100 crit / fumble', () => {
   assert.equal(evaluate(rule, dd(11), { dt: 50 }).critical, false)
   assert.equal(evaluate(rule, dd(40), { dt: 50 }).success, true)
   assert.equal(evaluate(rule, dd(96), { dt: 99 }).fumble, true)
+})
+
+test('rollData: cartão do registro marca os dados mantidos', () => {
+  const dice = d(7, 6, 6, 2)
+  const r = evaluate(pool, dice, { dt: 10 })
+  const c = rollData(r, dice, { dt: 10, label: 'Luta', who: 'Ana', mode: 'pool' })
+  assert.equal(c.type, 'roll')
+  assert.equal(c.total, 19)
+  assert.equal(c.success, true)
+  assert.equal(c.margin, 9)
+  assert.equal(c.who, 'Ana')
+  assert.deepEqual(c.dice.map((x) => x.kept), [true, true, true, false])
 })

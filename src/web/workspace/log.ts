@@ -1,9 +1,10 @@
 import { create, list, update } from '../api'
-import type { Die, RollResult } from '../../shared/types'
+import { rollData } from '../../shared/dice'
+import type { LogEntry, LogKind } from '../../shared/types'
 import { emit, listen, lsGet, lsSet } from './util'
 
-export type LogKind = 'combat' | 'roll' | 'scene' | 'note' | 'system'
-export interface LogEntry { id: number; campaign_id: number; session_id: number | null; kind: LogKind; text: string; data: Record<string, any>; created_at: string }
+export { rollData }
+export type { LogEntry, LogKind }
 
 /* Which campaign / session new entries belong to. Set by Workspace. */
 let ctx: { campaignId: number; sessionId: number | null } | null = null
@@ -21,15 +22,6 @@ export async function logEvent(kind: LogKind, text: string, data: Record<string,
     emit(EV, { type: 'add', entry })
     return entry
   } catch { return }
-}
-
-/** Card data for a roll, shared by /rolar and the calculator. */
-export function rollData(res: RollResult, dice: Die[], extra: { dt?: number; modifier?: number; label?: string; who?: string; mode?: string } = {}) {
-  return {
-    type: 'roll', total: res.total, sum: res.sum, high: res.high, low: res.low, critical: res.critical, fumble: res.fumble,
-    success: res.success, margin: res.margin, dt: extra.dt, modifier: extra.modifier || undefined, label: extra.label, who: extra.who, mode: extra.mode,
-    dice: dice.map((d) => ({ sides: d.sides, value: d.value, kept: res.kept.includes(d) })),
-  }
 }
 
 /* ---------- combat bookkeeping shared by panels and commands ---------- */

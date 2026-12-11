@@ -58,7 +58,14 @@ export interface CharacterData {
   marks: Record<string, number>
   resources: Record<string, { cur: number; max: number }>
   tracks: Record<string, number>
+  /** Optional: sheets created before the autonomous table have neither. */
+  inventory?: InventoryItem[]
+  xp?: number
 }
+
+export type LogKind = 'combat' | 'roll' | 'scene' | 'note' | 'system'
+export interface LogEntry { id: number; campaign_id: number; session_id: number | null; kind: LogKind; text: string; data: Record<string, any>; created_at: string }
+export interface InventoryItem { name: string; qty: number; notes?: string }
 
 export interface CreatureStats {
   hp?: number; armor?: number

@@ -1,5 +1,5 @@
 /** Accent- and case-insensitive text for matching. */
-export const norm = (s: string | null | undefined) => (s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+export { norm } from '../../shared/text'
 
 export const hhmm = (iso: string) => {
   const d = new Date(iso)
