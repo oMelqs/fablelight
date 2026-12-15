@@ -50,8 +50,17 @@ const textOf = (c: Anthropic.MessageParam['content']) => typeof c === 'string' ?
 export const echoProvider: Provider = async (req) => {
   const last = req.messages[req.messages.length - 1]
   if (req.messages.length > 1 && Array.isArray(last.content)) {
-    const results = last.content.map((b) => (b.type === 'tool_result' ? (typeof b.content === 'string' ? b.content : '') : '')).filter(Boolean)
-    return reply.text(`(narrador falso) Resultado: ${results.join(' · ')}`)
+    const results = last.content.flatMap((b) => {
+      if (b.type !== 'tool_result' || typeof b.content !== 'string' || !b.content) return []
+      if (b.is_error) return [`Erro: ${b.content}`]
+      try {
+        const j = JSON.parse(b.content)
+        if (Array.isArray(j)) return [`${j.length} trecho(s) encontrados`]
+        if (typeof j?.ok === 'string') return [j.ok]
+      } catch { /* texto puro */ }
+      return [b.content]
+    })
+    return reply.text(`(narrador falso) ${results.join(' · ')}`)
   }
   const action = textOf(req.messages[0].content).split('Ação: ').pop() ?? ''
   const calls = [...action.matchAll(/^!(\w+)\s*(.*)$/gm)].map(([, name, json]) => {

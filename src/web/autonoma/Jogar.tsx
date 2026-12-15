@@ -32,9 +32,17 @@ export default function Jogar() {
   const [text, setText] = useState(''), [sending, setSending] = useState(false), [sendErr, setSendErr] = useState('')
   const [tab, setTab] = useState<'ficha' | 'inv' | 'hist'>('ficha')
   const turnos = useMemo(() => (s?.turnos ?? []).filter((t) => t.status !== 'undone'), [s])
+  const [rot, setRot] = useState<Record<string, string>>({})
+  useEffect(() => {
+    getJson(`/api/campaigns/${cid}`).then((c) => getJson(`/api/systems/${c.system_id}`)).then((sys) => {
+      const m: Record<string, string> = {}
+      for (const l of [...(sys.config?.attributes ?? []), ...(sys.config?.skills ?? []), ...(sys.config?.resources ?? [])]) m[l.key] = l.label
+      setRot(m)
+    }, () => {})
+  }, [cid])
   const desde = useMemo(() => {
     const last = turnos.map((t) => t.character_id === pid && t.status === 'done').lastIndexOf(true)
-    return turnos.slice(last + 1)
+    return last < 0 ? turnos : turnos.slice(last)
   }, [turnos, pid])
   if (err) return <main className="mesa-page"><p className="mesa-bad">{err}</p></main>
   if (!s) return <main className="mesa-page"><p className="mesa-dim">Carregando…</p></main>
@@ -87,8 +95,8 @@ export default function Jogar() {
       </nav>
       {tab === 'ficha' && d && (
         <section className="mesa-box mesa-sheet">
-          {Object.entries(d.resources ?? {}).map(([k, r]) => <p key={k}><b>{k.toUpperCase()}</b> {r.cur}/{r.max}</p>)}
-          {Object.entries({ ...d.attributes, ...d.skills }).map(([k, v]) => <p key={k}><b>{k}</b> d{v}</p>)}
+          {Object.entries(d.resources ?? {}).map(([k, r]) => <p key={k}><b>{rot[k] ?? k.toUpperCase()}</b> {r.cur}/{r.max}</p>)}
+          {Object.entries({ ...d.attributes, ...d.skills }).map(([k, v]) => <p key={k}><b>{rot[k] ?? k}</b> d{v}</p>)}
           <p><b>XP</b> {d.xp ?? 0}</p>
         </section>
       )}

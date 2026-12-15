@@ -50,6 +50,12 @@ test('echoProvider narra a ação quando não há ferramenta e resume os resulta
     { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '{"ok":"Teste de Luta: 9"}' }] },
   ]))
   assert.match((after.content[0] as any).text, /Teste de Luta: 9/)
+  assert.doesNotMatch((after.content[0] as any).text, /\{/)
+  const bad = await echoProvider(req('x', [
+    { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'teste', input: {} }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'sem alvo', is_error: true }] },
+  ]))
+  assert.match((bad.content[0] as any).text, /Erro: sem alvo/)
 })
 
 test('echoProvider com JSON quebrado devolve a chamada com input vazio (o motor recusa)', async () => {
