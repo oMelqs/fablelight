@@ -19,8 +19,8 @@ export default function Mestre() {
   useEffect(() => { loadReg(); getJson<{ name: string }>(`/api/campaigns/${cid}`).then((c) => setNome(c.name), () => {}) }, [cid])
   useWs((m) => { if (m.type === 'autonoma' && m.campaign_id === cid) loadReg() })
   useEffect(() => { if (s && !cfg) setCfg(s.config) }, [s, cfg])
-  if (err) return <main className="mesa mesa-wide"><p className="mesa-bad">{err}</p></main>
-  if (!s || !cfg) return <main className="mesa mesa-wide"><p className="mesa-dim">Carregando…</p></main>
+  if (err) return <main className="mesa-page mesa-wide"><p className="mesa-bad">{err}</p></main>
+  if (!s || !cfg) return <main className="mesa-page mesa-wide"><p className="mesa-dim">Carregando…</p></main>
   const ordem = cfg.ordem ?? []
   const set = (patch: Partial<MesaConfig>) => { setCfg({ ...cfg, ...patch }); setMsg('') }
   const move = (id: number, d: -1 | 1) => { const o = [...ordem], i = o.indexOf(id), j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; set({ ordem: o }) }
@@ -28,7 +28,7 @@ export default function Mestre() {
   const salvar = () => run(() => putJson(`/api/autonoma/${cid}/config`, cfg), 'Salvo.')
   const status = s.paused ? 'Pausada' : s.ocupado ? 'Narrando…' : !s.started ? 'Não começou' : `Vez de ${s.vez?.name}`
   return (
-    <main className="mesa mesa-wide">
+    <main className="mesa-page mesa-wide">
       <header className="mesa-top">
         <div><h1>Mesa autônoma · {nome}</h1><Link to={`/c/${cid}`}>Voltar à campanha</Link></div>
         <span className="mesa-tag on">{status}</span>

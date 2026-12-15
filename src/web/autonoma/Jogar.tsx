@@ -36,10 +36,10 @@ export default function Jogar() {
     const last = turnos.map((t) => t.character_id === pid && t.status === 'done').lastIndexOf(true)
     return turnos.slice(last + 1)
   }, [turnos, pid])
-  if (err) return <main className="mesa"><p className="mesa-bad">{err}</p></main>
-  if (!s) return <main className="mesa"><p className="mesa-dim">Carregando…</p></main>
+  if (err) return <main className="mesa-page"><p className="mesa-bad">{err}</p></main>
+  if (!s) return <main className="mesa-page"><p className="mesa-dim">Carregando…</p></main>
   if (!pid) return (
-    <main className="mesa">
+    <main className="mesa-page">
       <h1>Quem é você?</h1>
       <div className="mesa-pick">{s.personagens.map((p) => <Link key={p.id} className="mesa-btn" to={`/jogar/${cid}/${p.id}`}>{p.name}</Link>)}</div>
       {!s.personagens.length && <p className="mesa-dim">O mestre ainda não escolheu a ordem dos jogadores.</p>}
@@ -56,7 +56,7 @@ export default function Jogar() {
   }
   const d = s.personagem?.data
   return (
-    <main className="mesa">
+    <main className="mesa-page">
       <header className="mesa-top">
         <div><h1>{s.personagem?.name ?? '?'}</h1>{s.cena && <p className="mesa-dim">{s.cena.title}</p>}</div>
         <span className={'mesa-tag' + (mine && !s.paused ? ' on' : '')}>{status}</span>
