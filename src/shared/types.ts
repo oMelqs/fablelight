@@ -86,3 +86,17 @@ export interface MesaState { mode: 'blank' | 'image' | 'text' | 'scene'; title?:
 export interface System { id: number; name: string; config: SystemConfig; created_at: string }
 export interface Campaign { id: number; system_id: number; name: string; description: string | null; config: CampaignConfig; created_at: string }
 export interface RollRow { id: number; campaign_id: number | null; who: string | null; label: string | null; input: unknown; result: RollResult; created_at: string }
+
+/** GM setup of the autonomous table (mesas.config). */
+export interface MesaConfig {
+  tom?: string; ambientacao?: string; premissa?: string; ganchos?: string; regras_casa?: string; limites?: string
+  /** Hours per turn before the turn is skipped. Default 24. */
+  prazo_horas?: number
+  /** Full turns sent to the narrator. Default 6. */
+  recentes?: number
+  /** Player order: character ids (pc). */
+  ordem?: number[]
+  cena_inicial?: { title?: string; text?: string }
+}
+/** Tokens of one turn, summed over every model call in it. */
+export interface TurnUsage { input: number; output: number; cache_read: number; cache_write: number; calls: number }

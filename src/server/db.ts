@@ -82,6 +82,38 @@ CREATE TABLE IF NOT EXISTS log_entries (
   text TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
 CREATE INDEX IF NOT EXISTS log_entries_campaign ON log_entries(campaign_id, id);
+CREATE TABLE IF NOT EXISTS mesas (
+  campaign_id INTEGER PRIMARY KEY REFERENCES campaigns(id) ON DELETE CASCADE,
+  config TEXT NOT NULL DEFAULT '{}', paused INTEGER NOT NULL DEFAULT 0,
+  cur INTEGER REFERENCES characters(id) ON DELETE SET NULL, since TEXT,
+  scene_id INTEGER REFERENCES scenes(id) ON DELETE SET NULL,
+  encounter_id INTEGER REFERENCES encounters(id) ON DELETE SET NULL);
+CREATE TABLE IF NOT EXISTS turns (
+  id INTEGER PRIMARY KEY, campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  character_id INTEGER REFERENCES characters(id) ON DELETE SET NULL, who TEXT NOT NULL DEFAULT '',
+  action TEXT, narration TEXT,
+  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running','done','error','skipped','undone')),
+  usage TEXT NOT NULL DEFAULT '{}', snapshot TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE INDEX IF NOT EXISTS turns_campaign ON turns(campaign_id, id);
+CREATE TABLE IF NOT EXISTS facts (
+  id INTEGER PRIMARY KEY, campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  turn_id INTEGER REFERENCES turns(id) ON DELETE CASCADE, entities TEXT NOT NULL DEFAULT '[]', text TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE VIRTUAL TABLE IF NOT EXISTS facts_fts USING fts5(
+  entities, text, content='facts', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
+CREATE TRIGGER IF NOT EXISTS facts_ai AFTER INSERT ON facts BEGIN
+  INSERT INTO facts_fts(rowid, entities, text) VALUES (new.id, new.entities, new.text); END;
+CREATE TRIGGER IF NOT EXISTS facts_ad AFTER DELETE ON facts BEGIN
+  INSERT INTO facts_fts(facts_fts, rowid, entities, text) VALUES ('delete', old.id, old.entities, old.text); END;
+CREATE TRIGGER IF NOT EXISTS facts_au AFTER UPDATE ON facts BEGIN
+  INSERT INTO facts_fts(facts_fts, rowid, entities, text) VALUES ('delete', old.id, old.entities, old.text);
+  INSERT INTO facts_fts(rowid, entities, text) VALUES (new.id, new.entities, new.text); END;
+CREATE TABLE IF NOT EXISTS summaries (
+  id INTEGER PRIMARY KEY, campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('scene','session','story')),
+  scene_id INTEGER REFERENCES scenes(id) ON DELETE SET NULL, text TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
 `)
 
 /** Tables exposed by the generic CRUD, with their JSON (parsed/stringified) columns. */
@@ -99,4 +131,7 @@ export const TABLES: Record<string, { json: string[] }> = {
   notes: { json: [] },
   rolls: { json: ['input', 'result'] },
   log_entries: { json: ['data'] },
+  turns: { json: ['usage', 'snapshot'] },
+  facts: { json: ['entities'] },
+  summaries: { json: [] },
 }
