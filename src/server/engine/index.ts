@@ -9,11 +9,8 @@ export const OPS: Record<string, (ctx: Ctx, args: any) => OpResult> = { dano, cu
   teste: (ctx, a) => teste(ctx, a), ataque: (ctx, a) => ataque(ctx, a),
 }
 
-/** Reverts the most recent log entry that carries data.undo. Same rules the browser used. */
-export function undoLast(campaignId: number): LogEntry | null {
-  const row = one(`SELECT * FROM log_entries WHERE campaign_id = ? AND json_extract(data, '$.undo') IS NOT NULL
-    AND COALESCE(json_extract(data, '$.undone'), 0) = 0 ORDER BY id DESC LIMIT 1`, campaignId)
-  if (!row) return null
+/** Reverts one log entry that carries data.undo and marks it undone. */
+export function undoEntry(row: { id: number; data: string }, campaignId: number) {
   const data = parse(row.data, {})
   const u = data.undo
   if (u.combatant_id) db.prepare('UPDATE combatants SET hp_cur = ? WHERE id = ?').run(u.hp_cur, u.combatant_id)
@@ -23,5 +20,12 @@ export function undoLast(campaignId: number): LogEntry | null {
     else if (ch && u.key) saveData(ch.id, { ...ch.data, resources: { ...ch.data.resources, [u.key]: { ...ch.data.resources?.[u.key], cur: u.cur } } })
   }
   db.prepare('UPDATE log_entries SET data = ? WHERE id = ?').run(JSON.stringify({ ...data, undone: true }), row.id)
+}
+
+export function undoLast(campaignId: number): LogEntry | null {
+  const row = one(`SELECT * FROM log_entries WHERE campaign_id = ? AND json_extract(data, '$.undo') IS NOT NULL
+    AND COALESCE(json_extract(data, '$.undone'), 0) = 0 ORDER BY id DESC LIMIT 1`, campaignId)
+  if (!row) return null
+  undoEntry(row, campaignId)
   return logRow(row.id)
 }
