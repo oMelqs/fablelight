@@ -6,7 +6,7 @@ import { join } from 'node:path'
 
 process.env.RPGTABLE_DB = join(mkdtempSync(join(tmpdir(), 'rpgtable-')), 'rodizio.db')
 const { app } = await import('../src/server/app')
-const { iniciar, agir, tick, pausar, desfazer, recoverStuckTurns } = await import('../src/server/mesa/rodizio')
+const { iniciar, agir, tick, pausar, desfazer, recoverStuckTurns, running } = await import('../src/server/mesa/rodizio')
 const { fakeProvider, reply } = await import('../src/server/mesa/provider')
 const { mesaOf, saveMesa } = await import('../src/server/mesa/state')
 const { db } = await import('../src/server/db')
@@ -79,6 +79,23 @@ test('prazo estourado pula a vez e registra; dentro do prazo nada muda', async (
   assert.equal(mesaOf(m.cid).cur, m.bruno.id)
   assert.deepEqual((await m.turns()).map((t) => [t.who, t.status]), [['Ana', 'skipped']])
   assert.match((await m.logs()).at(-1).text, /Ana.*prazo/)
+})
+
+test('prazo estourado no combate com NPC em seguida: o NPC age e a vez vai a quem vem depois dele', async () => {
+  const m = await mesa(1)
+  iniciar(m.cid)
+  await agir(m.cid, m.ana.id, 'luta', fakeProvider([reply.tool('iniciar_combate', { creatures: [{ name: 'Lobo' }] }), reply.text('.')]))
+  await agir(m.cid, m.bruno.id, 'b', narra())
+  assert.equal(mesaOf(m.cid).cur, m.caio.id)
+  const npc = fakeProvider(() => reply.text('O lobo rosna.'))
+  assert.equal(tick(m.cid, Date.now() + 2 * 3600e3, npc), true)
+  while (running(m.cid)) await new Promise((r) => setTimeout(r, 5))
+  assert.equal(npc.calls.length, 1)
+  assert.match(JSON.stringify(npc.calls[0].messages[0]), /Vez de Lobo/)
+  assert.equal(mesaOf(m.cid).cur, m.ana.id)
+  await agir(m.cid, m.ana.id, 'a2', narra())
+  assert.equal(mesaOf(m.cid).cur, m.bruno.id)
+  assert.deepEqual((await m.turns()).map((t) => [t.who, t.status]), [['Ana', 'done'], ['Bruno', 'done'], ['Caio', 'skipped'], ['Lobo', 'done'], ['Ana', 'done']])
 })
 
 test('segunda ação enquanto o narrador escreve é recusada', async () => {

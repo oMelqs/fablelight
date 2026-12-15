@@ -155,19 +155,20 @@ export async function agir(cid: number, characterId: number, text: string, provi
 }
 
 /** Skips the current player when the deadline passed. Called on every read of the table. */
-export function tick(cid: number, at = Date.now()): boolean {
+export function tick(cid: number, at = Date.now(), provider?: Provider): boolean {
   const m = mesaOf(cid)
   if (!m.cur || m.paused || !m.since || running(cid)) return false
   if (at < Date.parse(m.since) + (m.config.prazo_horas ?? 24) * 3600e3) return false
   const who = nameOf(cid, m.cur)
   db.prepare("INSERT INTO turns (campaign_id, character_id, who, status, narration) VALUES (?,?,?,'skipped',?)").run(cid, m.cur, who, 'Vez pulada: prazo estourado.')
   tx(() => log({ campaignId: cid }, 'system', `Vez de ${who} pulada: prazo estourado`, { type: 'vez_pulada', character_id: m.cur }))
-  if (m.encounter_id) tx(() => advance(m.encounter_id!))
-  // ponytail: em combate o prazo só avança o encontro; se o próximo for NPC, ele age na próxima ação de jogador. Rodar NPC aqui exige tick assíncrono.
-  const after = mesaOf(cid)
-  const enc = after.encounter_id ? one('SELECT active_id FROM encounters WHERE id = ?', after.encounter_id) : null
-  const pcNext = enc ? combatants(after.encounter_id!).find((c) => c.id === enc.active_id)?.character_id : null
-  saveMesa(cid, { cur: pcNext && order(after).includes(pcNext) ? pcNext : nextAfter(after, m.cur), since: new Date(at).toISOString() })
+  if (m.encounter_id) {
+    // Em combate a vez passa como depois de uma ação: NPCs seguintes agem em segundo plano, com a mesa travada até acabarem.
+    busy.add(cid)
+    passar(cid, m.cur, false, provider ?? getProvider())
+      .catch((e) => tx(() => log({ campaignId: cid }, 'system', `Erro do narrador: ${(e as Error).message}`, { type: 'narrador_erro' })))
+      .finally(() => { busy.delete(cid); changed(cid) })
+  } else saveMesa(cid, { cur: nextAfter(m, m.cur), since: new Date(at).toISOString() })
   changed(cid)
   return true
 }
