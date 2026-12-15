@@ -167,6 +167,48 @@ Fablelight não assume regras. Cada sistema é um JSON com atributos, perícias,
 }
 ```
 
+### Mesa autônoma (fase 2, local)
+
+Um narrador de IA conduz a mesa por turnos: cada jogador age na sua própria tela (`/jogar/<id>`) e o mestre configura e acompanha pela tela `/c/<id>/autonoma` (também no menu da campanha, item "Mesa autônoma"). A IA só narra e chama ferramentas; regras, dados, PV, inventário e XP ficam no motor.
+
+Variáveis de ambiente:
+
+| Variável | Efeito |
+|---|---|
+| `FABLELIGHT_NARRADOR=falso` | Narrador falso, sem API. Repete a ação; cada linha `!ferramenta {json}` vira uma chamada do motor. |
+| `ANTHROPIC_API_KEY=...` | Narrador de verdade. Também serve `ant auth login`. |
+| `FABLELIGHT_MODELO` | Modelo do narrador. Padrão: `claude-haiku-5-5`. |
+| `RPGTABLE_DB=/caminho/teste.db` | Banco separado, para testar sem mexer no seu. |
+| `PORT` | Porta da API. Padrão: 4317. |
+
+**Com o narrador falso** (não gasta nada):
+
+```bash
+mkdir -p /tmp/fl-teste && cp data/rpgtable.db /tmp/fl-teste/rpg.db
+RPGTABLE_DB=/tmp/fl-teste/rpg.db FABLELIGHT_NARRADOR=falso npm run dev
+```
+
+Abra `http://localhost:5173/c/<id>/autonoma` e uma aba `/jogar/<id>/<pid>` por jogador (sem `<pid>`, a tela deixa escolher o personagem). O Vite manda `/api` e `/ws` para a porta 4317, fixa em `vite.config.ts`. Se ela estiver ocupada, compile e suba só o servidor, que serve o app compilado:
+
+```bash
+npm run build
+RPGTABLE_DB=/tmp/fl-teste/rpg.db FABLELIGHT_NARRADOR=falso PORT=4417 npx tsx src/server/index.ts
+```
+
+e abra `http://localhost:4417`.
+
+Ferramentas que o falso aceita: `teste`, `ataque`, `dano`, `cura`, `condicao`, `dar_item`, `tirar_item`, `dar_xp`, `iniciar_combate`, `buscar_regra`, `registrar_fato`, `encerrar_cena`. Exemplos, uma por linha na ação do jogador:
+
+```text
+!teste {"character":"Ana","skill":"Percepção","dt":"Padrão"}
+!iniciar_combate {"creatures":[{"name":"Lobo","qty":2}]}
+!ataque {"attacker":"Ana","target":"Lobo 1","skill":"Luta","dt":"Padrão","damage":"1d8"}
+```
+
+**Com o narrador de verdade**: copie o banco, entre com `ant auth login` (ou `export ANTHROPIC_API_KEY=...`) e rode `RPGTABLE_DB=/tmp/fl-teste/rpg.db npm run dev`. Siga o passo a passo em [`docs/mesa-autonoma-roteiro.md`](docs/mesa-autonoma-roteiro.md). Nunca aponte os testes à mão para o banco real.
+
+**Custo**: na tela do mestre, seção "Registro", cada turno mostra os tokens usados e há um total.
+
 ### Roadmap
 
 O que existe hoje é a mesa do mestre. O que vem depois, sem data:
