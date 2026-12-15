@@ -1,8 +1,9 @@
 import { db } from '../db'
 import { evaluate, rollData } from '../../shared/dice'
 import { norm } from '../../shared/text'
-import type { InventoryItem, SystemConfig } from '../../shared/types'
-import { character, fail, int, log, pick, saveData, sgn, systemOf, type Ctx, type OpResult } from './core'
+import type { Die, InventoryItem, RollResult, SystemConfig } from '../../shared/types'
+import { character, characters, combat, fail, int, log, one, parse, pick, saveData, sgn, systemOf, type Ctx, type OpResult } from './core'
+import { hurt } from './combat'
 
 const qtyOf = (v: unknown) => {
   const q = v == null ? 1 : int(v)
@@ -73,10 +74,12 @@ function bonusDice(cfg: SystemConfig, v: unknown): number[] {
 
 /** Skill or attribute check. The server rolls the dice (digital mode) and evaluate() applies the system's rule.
  *  Pool: attribute die + skill die + bonus dice. d20/d100: the sheet stays out; the bonus comes in modifier. */
-export function teste(ctx: Ctx, a: { character?: string; skill?: string; attribute?: string; dt?: unknown; bonus?: unknown; modifier?: unknown; advantage?: string },
-  rng: () => number = Math.random): OpResult {
+type Sheet = { attributes?: Record<string, number>; skills?: Record<string, number> }
+type CheckArgs = { skill?: string; attribute?: string; dt?: unknown; bonus?: unknown; modifier?: unknown; advantage?: string }
+
+/** Rolls a check for anyone with a sheet. `fallback` is the pool used when the sheet has no die (creatures without stats). */
+function check(ctx: Ctx, who: string, sheet: Sheet, a: CheckArgs, rng: () => number, fallback?: number[]): OpResult & { result: RollResult } {
   const cfg = systemOf(ctx.campaignId)
-  const p = character(ctx, a.character)
   const skill = a.skill ? pick(a.skill, cfg.skills ?? [], (s) => s.label, 'a perícia') : undefined
   const attrKey = a.attribute ? pick(a.attribute, cfg.attributes ?? [], (x) => x.label, 'o atributo').key : skill?.attribute
   const attr = cfg.attributes?.find((x) => x.key === attrKey)
@@ -91,14 +94,51 @@ export function teste(ctx: Ctx, a: { character?: string; skill?: string; attribu
     if (bonusDice(cfg, a.bonus).length) fail('Este sistema não usa dado de bônus. Use o modificador.')
     sides = mode === 'd100' ? [100] : advantage ? [20, 20] : [20]
   } else {
-    sides = [attr && p.data.attributes?.[attr.key], skill && p.data.skills?.[skill.key]].filter((v): v is number => typeof v === 'number' && v > 0)
-    if (!sides.length) fail(`${p.name} não tem dado em ${label}.`)
+    sides = [attr && sheet.attributes?.[attr.key], skill && sheet.skills?.[skill.key]].filter((v): v is number => typeof v === 'number' && v > 0)
+    if (!sides.length && fallback) sides = [...fallback]
+    if (!sides.length) fail(`${who} não tem dado em ${label}.`)
     sides.push(...bonusDice(cfg, a.bonus))
     if (cfg.roll.maxRolled && sides.length > cfg.roll.maxRolled) fail(`No máximo ${cfg.roll.maxRolled} dados por teste.`)
   }
   const dice = sides.map((s) => ({ sides: s, value: 1 + Math.floor(rng() * s) }))
   const result = evaluate(cfg.roll, dice, { dt, modifier, advantage })
   db.prepare('INSERT INTO rolls (campaign_id, who, label, input, result) VALUES (?,?,?,?,?)')
-    .run(ctx.campaignId, p.name, label, JSON.stringify({ dice, dt, modifier }), JSON.stringify(result))
-  return { result, entry: log(ctx, 'roll', `Teste de ${label}: ${result.total}`, { ...rollData(result, dice, { dt, modifier, label, who: p.name, mode }), digital: true }) }
+    .run(ctx.campaignId, who, label, JSON.stringify({ dice, dt, modifier }), JSON.stringify(result))
+  return { result, entry: log(ctx, 'roll', `Teste de ${label}: ${result.total}`, { ...rollData(result, dice, { dt, modifier, label, who, mode }), digital: true }) }
+}
+
+export function teste(ctx: Ctx, a: CheckArgs & { character?: string }, rng: () => number = Math.random): OpResult {
+  const p = character(ctx, a.character)
+  return check(ctx, p.name, p.data, a, rng)
+}
+
+/** "2d6", "d8+1", "1d10-2" or a plain number. The server rolls; the narrator never adds. */
+export function rollExpr(expr: string, rng: () => number = Math.random): { total: number; dice: Die[] } {
+  const s = String(expr ?? '').trim()
+  if (/^[+-]?\d+$/.test(s)) return { total: Number(s), dice: [] }
+  const m = /^(\d*)\s*d\s*(\d+)\s*(?:([+-])\s*(\d+))?$/i.exec(s)
+  const n = m ? Number(m[1] || 1) : 0, sides = m ? Number(m[2]) : 0
+  if (!m || n < 1 || n > 20 || sides < 2 || sides > 100) fail('Dano inválido: use 2d6, d8+1 ou um número.')
+  const dice = Array.from({ length: n }, () => ({ sides, value: 1 + Math.floor(rng() * sides) }))
+  const mod = m[3] ? (m[3] === '-' ? -1 : 1) * Number(m[4]) : 0
+  return { total: dice.reduce((t, d) => t + d.value, 0) + mod, dice }
+}
+
+/** Attack in the active encounter: a check against the DT, then rolled damage through hurt() (armor applies). */
+export function ataque(ctx: Ctx, a: CheckArgs & { attacker?: string; target?: string; damage?: string }, rng: () => number = Math.random): OpResult {
+  const { rows } = combat(ctx)
+  const atk = pick(String(a.attacker ?? ''), rows, (x) => x.name, 'o atacante')
+  const tgt = pick(String(a.target ?? ''), rows, (x) => x.name, 'o alvo')
+  if (a.dt == null || a.dt === '') fail('Informe a DT do ataque.')
+  const cr = atk.creature_id ? one('SELECT stats FROM creatures WHERE id = ?', atk.creature_id) : undefined
+  const st = cr ? parse(cr.stats, {}) : {}
+  const sheet: Sheet = atk.character_id ? characters(ctx.campaignId).find((c) => c.id === atk.character_id)?.data ?? {} : st
+  // ponytail: criatura sem dados no bestiário rola d6 + d6; trocar pelo dado do tier quando o bestiário tiver dados por criatura.
+  const roll = check(ctx, atk.name, sheet, a, rng, atk.creature_id ? [6, 6] : undefined)
+  if (!roll.result.success) return { entry: roll.entry, result: { hit: false, total: roll.result.total } }
+  const expr = a.damage ?? st.damage
+  if (!expr) fail('Informe o dano do ataque (ex.: 2d6).')
+  const dmg = rollExpr(expr, rng)
+  const hit = hurt(ctx, tgt, Math.max(1, dmg.total))
+  return { entry: hit.entry, result: { hit: true, total: roll.result.total, damage: dmg.total, hp: hit.entry.data.after } }
 }

@@ -1,7 +1,7 @@
 import type { Hono } from 'hono'
 import { db } from '../db'
-import { advance } from '../engine/combat'
-import { tx } from '../engine/core'
+import { addToEncounter, advance } from '../engine/combat'
+import { EngineError, tx } from '../engine/core'
 
 const one = (sql: string, ...a: any[]) => db.prepare(sql).get(...a) as any
 const all = (sql: string, ...a: any[]) => db.prepare(sql).all(...a) as any[]
@@ -16,24 +16,11 @@ export default function (api: Hono) {
     const id = Number(c.req.param('id'))
     if (!one('SELECT id FROM encounters WHERE id = ?', id)) return c.json({ error: 'Encontro não encontrado' }, 404)
     const b = await c.req.json().catch(() => ({}))
-    const count = Math.min(Math.max(Math.floor(Number(b.count) || 1), 1), 50)
-    let name: string, hp = 0, armor = 0
-    if (b.creature_id) {
-      const cr = one('SELECT * FROM creatures WHERE id = ?', Number(b.creature_id))
-      if (!cr) return c.json({ error: 'Criatura não encontrada' }, 404)
-      const st = parse(cr.stats, {})
-      name = cr.name; hp = Number(st.hp) || 0; armor = Number(st.armor) || 0
-    } else if (b.character_id) {
-      const ch = one('SELECT * FROM characters WHERE id = ?', Number(b.character_id))
-      if (!ch) return c.json({ error: 'Personagem não encontrado' }, 404)
-      const pv = parse(ch.data, {}).resources?.pv
-      name = ch.name; hp = Number(pv?.max) || 0
-    } else return c.json({ error: 'Informe creature_id ou character_id' }, 400)
-    let ord = one('SELECT COALESCE(MAX(ord), -1) m FROM combatants WHERE encounter_id = ?', id).m
-    const cur = b.character_id ? Number(parse(one('SELECT data FROM characters WHERE id = ?', Number(b.character_id)).data, {}).resources?.pv?.cur ?? hp) : hp
-    const ins = db.prepare('INSERT INTO combatants (encounter_id, ord, creature_id, character_id, name, hp_cur, hp_max, armor) VALUES (?,?,?,?,?,?,?,?)')
-    for (let i = 1; i <= count; i++)
-      ins.run(id, ++ord, b.creature_id ?? null, b.character_id ?? null, count > 1 ? `${name} ${i}` : name, cur, hp, armor)
+    try { tx(() => addToEncounter(id, b)) }
+    catch (e) {
+      if (!(e instanceof EngineError)) throw e
+      return c.json({ error: e.message }, /não encontrad/.test(e.message) ? 404 : 400)
+    }
     return c.json(encounterOut(id), 201)
   })
 

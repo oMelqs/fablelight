@@ -148,7 +148,7 @@ POST /api/books/:id/import         (re)extrai texto e indexa
 GET  /api/search?q=&campaign_id=   busca FTS em livros + notas + criaturas + cenas; devolve trechos com destaque
 POST /api/encounters/:id/add       { creature_id | character_id, count? } → cria combatentes copiando PV
 POST /api/encounters/:id/next      avança turno/rodada (marca acted, round++ quando todos agiram)
-POST /api/campaigns/:id/acao       { op, args, cmd?, session_id?, encounter_id? } → { entry, result? }; ops: dano, cura, pv, cond, turno, dar_item, tirar_item, dar_xp, teste
+POST /api/campaigns/:id/acao       { op, args, cmd?, session_id?, encounter_id? } → { entry, result? }; ops: dano, cura, pv, cond, turno, dar_item, tirar_item, dar_xp, teste, ataque, iniciar_combate
 POST /api/campaigns/:id/desfazer   desfaz o último efeito com undo → { entry | null }
 POST /api/campaigns/:id/duplicate-creature/:creatureId   copia criatura da biblioteca para a campanha
 GET  /api/mesa  /  POST /api/mesa  estado da tela da TV
@@ -156,6 +156,8 @@ WS   /ws                           broadcast { type: 'mesa', state }
 ```
 
 `teste` recebe `{ character, skill?, attribute?, dt?, bonus?, modifier?, advantage? }` e o servidor sorteia. No pool (Núcleo d4–d12) rola o dado do atributo + o dado da perícia + os dados de bônus (`bonus: "d4"` ou `["d4", "d6"]`: Foco, Adrenalina, Esquiva), até 4 rolados e 3 somados. No d20 a ficha fica de fora e o bônus vem em `modifier`.
+
+`ataque` recebe `{ attacker, target, skill?, attribute?, dt, damage?, bonus?, modifier?, advantage? }`: rola o teste do atacante (ficha do PJ ou dados da criatura; criatura sem dados rola d6 + d6) e, se passar da DT, rola o dano (`"2d6"`, `"d8+1"`, ou o dano do bestiário) e aplica com armadura. `iniciar_combate` recebe `{ name?, characters: [nomes], creatures: [{ name, qty? }] }` e cria o encontro com os PJs primeiro.
 
 Estado da mesa: `{ mode: 'blank'|'image'|'text'|'scene', title?, image?, text? }`, guardado em memória no servidor e reenviado a quem conecta.
 

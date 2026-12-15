@@ -16,7 +16,7 @@ export function tx<T>(fn: () => T): T {
   try { const r = fn(); db.exec('COMMIT'); return r } catch (e) { db.exec('ROLLBACK'); throw e }
 }
 
-export interface Ctx { campaignId: number; sessionId?: number | null; encounterId?: number | null; cmd?: string }
+export interface Ctx { campaignId: number; sessionId?: number | null; encounterId?: number | null; cmd?: string; turnId?: number }
 export interface OpResult { entry: LogEntry; result?: unknown }
 
 export const logRow = (id: number | bigint): LogEntry => {
@@ -26,7 +26,7 @@ export const logRow = (id: number | bigint): LogEntry => {
 /** Same shape the browser's logEvent wrote: data plus the command text in data.cmd. */
 export function log(ctx: Ctx, kind: LogKind, text: string, data: Record<string, any>): LogEntry {
   const r = db.prepare('INSERT INTO log_entries (campaign_id, session_id, kind, text, data) VALUES (?,?,?,?,?)')
-    .run(ctx.campaignId, ctx.sessionId ?? null, kind, text, JSON.stringify({ ...data, cmd: ctx.cmd }))
+    .run(ctx.campaignId, ctx.sessionId ?? null, kind, text, JSON.stringify({ ...data, cmd: ctx.cmd, turn_id: ctx.turnId }))
   return logRow(r.lastInsertRowid)
 }
 
@@ -49,7 +49,7 @@ export function systemOf(campaignId: number): SystemConfig {
   return parse(r.config, {})
 }
 
-export interface Comb { id: number; name: string; hp_cur: number; hp_max: number; armor: number; conditions: string[]; acted: number; hidden: number }
+export interface Comb { id: number; name: string; hp_cur: number; hp_max: number; armor: number; conditions: string[]; acted: number; hidden: number; character_id: number | null; creature_id: number | null }
 export const combatants = (encId: number): Comb[] =>
   all('SELECT * FROM combatants WHERE encounter_id = ? ORDER BY ord, id', encId).map((c) => ({ ...c, conditions: parse(c.conditions, []) }))
 

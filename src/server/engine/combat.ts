@@ -1,5 +1,5 @@
 import { db } from '../db'
-import { characters, combat, combatants, EngineError, fail, int, log, one, pick, saveData, sgn, systemOf, type Comb, type Ctx, type OpResult } from './core'
+import { all, character, characters, combat, combatants, EngineError, fail, int, log, one, parse, pick, saveData, sgn, systemOf, type Comb, type Ctx, type OpResult } from './core'
 import { norm } from '../../shared/text'
 
 type Amount = { target?: string; amount?: unknown }
@@ -12,13 +12,62 @@ function hp(ctx: Ctx, c: Comb, after: number, extra: Record<string, any> = {}): 
   }) }
 }
 
+/** Damage with armor, minimum 1, never below 0. Used by dano and ataque. */
+export function hurt(ctx: Ctx, c: Comb, v: number): OpResult {
+  const eff = Math.max(1, v - c.armor)
+  return hp(ctx, c, Math.max(0, c.hp_cur - eff), { amount: v, armor: c.armor, sub: `${v} de dano${c.armor ? ` − ${c.armor} de armadura = ${eff}` : ''}` })
+}
+
 export function dano(ctx: Ctx, a: Amount): OpResult {
   const v = int(a.amount)
   if (v <= 0) fail('O dano precisa ser maior que zero.')
   const { rows } = combat(ctx)
-  const c = pick(a.target ?? '', rows, (x) => x.name, 'o alvo')
-  const eff = Math.max(1, v - c.armor)
-  return hp(ctx, c, Math.max(0, c.hp_cur - eff), { amount: v, armor: c.armor, sub: `${v} de dano${c.armor ? ` − ${c.armor} de armadura = ${eff}` : ''}` })
+  return hurt(ctx, pick(a.target ?? '', rows, (x) => x.name, 'o alvo'), v)
+}
+
+/** Adds combatants copying HP (and armor for creatures). Same rules the /encounters/:id/add route had. */
+export function addToEncounter(encId: number, b: { creature_id?: number; character_id?: number; count?: number }) {
+  const count = Math.min(Math.max(Math.floor(Number(b.count) || 1), 1), 50)
+  let name: string, hpMax = 0, armor = 0, cur: number
+  if (b.creature_id) {
+    const cr = one('SELECT * FROM creatures WHERE id = ?', Number(b.creature_id))
+    if (!cr) fail('Criatura não encontrada')
+    const st = parse(cr.stats, {})
+    name = cr.name; hpMax = Number(st.hp) || 0; armor = Number(st.armor) || 0; cur = hpMax
+  } else if (b.character_id) {
+    const ch = one('SELECT * FROM characters WHERE id = ?', Number(b.character_id))
+    if (!ch) fail('Personagem não encontrado')
+    const pv = parse(ch.data, {}).resources?.pv
+    name = ch.name; hpMax = Number(pv?.max) || 0; cur = Number(pv?.cur ?? hpMax)
+  } else fail('Informe creature_id ou character_id')
+  let ord = one('SELECT COALESCE(MAX(ord), -1) m FROM combatants WHERE encounter_id = ?', encId).m
+  const ins = db.prepare('INSERT INTO combatants (encounter_id, ord, creature_id, character_id, name, hp_cur, hp_max, armor) VALUES (?,?,?,?,?,?,?,?)')
+  for (let i = 1; i <= count; i++)
+    ins.run(encId, ++ord, b.creature_id ?? null, b.character_id ?? null, count > 1 ? `${name} ${i}` : name, cur, hpMax, armor)
+}
+
+/** Creates an encounter: the listed PCs in order, then the creatures (campaign or library) numbered by quantity. */
+export function iniciar_combate(ctx: Ctx, a: { name?: string; characters?: string[]; creatures?: { name?: string; qty?: unknown }[] }): OpResult {
+  const creatures = Array.isArray(a.creatures) ? a.creatures : []
+  if (!creatures.length) fail('Informe as criaturas do combate.')
+  const pcs = (Array.isArray(a.characters) ? a.characters : []).map((n) => character(ctx, n))
+  const pool = all('SELECT id, name FROM creatures WHERE campaign_id = ? OR campaign_id IS NULL ORDER BY campaign_id IS NULL, id', ctx.campaignId)
+  const picked = creatures.map((c) => ({ cr: pickFirst(String(c.name ?? ''), pool), qty: c.qty == null ? 1 : int(c.qty) }))
+  for (const p of picked) if (p.qty < 1 || p.qty > 20) fail('A quantidade de criaturas vai de 1 a 20.')
+  const name = a.name?.trim() || 'Combate'
+  const encId = Number(db.prepare('INSERT INTO encounters (campaign_id, name) VALUES (?, ?)').run(ctx.campaignId, name).lastInsertRowid)
+  for (const p of pcs) addToEncounter(encId, { character_id: p.id })
+  for (const p of picked) addToEncounter(encId, { creature_id: p.cr.id, count: p.qty })
+  advance(encId)
+  const order = combatants(encId).map((c) => c.name)
+  return { result: { encounter_id: encId, order }, entry: log({ ...ctx, encounterId: encId }, 'combat', `Combate: ${name}`, { type: 'combat_start', encounter_id: encId, order }) }
+}
+
+/** Like pick, but equal names (campaign copy + library original) resolve to the first instead of asking. */
+function pickFirst(q: string, pool: { id: number; name: string }[]) {
+  const k = norm(q)
+  const exact = pool.find((x) => norm(x.name) === k)
+  return exact ?? pick(q, pool.filter((x, i) => pool.findIndex((y) => norm(y.name) === norm(x.name)) === i), (x) => x.name, 'a criatura')
 }
 
 export function cura(ctx: Ctx, a: Amount): OpResult {
