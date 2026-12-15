@@ -113,8 +113,12 @@ CREATE TABLE IF NOT EXISTS summaries (
   id INTEGER PRIMARY KEY, campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK (kind IN ('scene','session','story')),
   scene_id INTEGER REFERENCES scenes(id) ON DELETE SET NULL, text TEXT NOT NULL DEFAULT '',
+  turn_id INTEGER REFERENCES turns(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
 `)
+// Bancos criados antes de summaries.turn_id (desfazer apaga os resumos do turno).
+if (!db.prepare('PRAGMA table_info(summaries)').all().some((c: any) => c.name === 'turn_id'))
+  db.exec('ALTER TABLE summaries ADD COLUMN turn_id INTEGER REFERENCES turns(id) ON DELETE CASCADE')
 
 /** Tables exposed by the generic CRUD, with their JSON (parsed/stringified) columns. */
 export const TABLES: Record<string, { json: string[] }> = {

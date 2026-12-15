@@ -130,6 +130,8 @@ test('cena encerrada reescreve a história', async () => {
   await agir(m.cid, m.ana.id, 'sigo', p)
   const sums = await json(await req('GET', `/api/summaries?campaign_id=${m.cid}`))
   assert.deepEqual(sums.map((s: any) => s.kind), ['scene', 'story'])
+  desfazer(m.cid)
+  assert.deepEqual(await json(await req('GET', `/api/summaries?campaign_id=${m.cid}`)), [])
 })
 
 test('combate: quem começou já agiu, NPC age sozinho entre jogadores e o combate acaba quando os inimigos caem', async () => {

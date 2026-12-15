@@ -89,7 +89,7 @@ const EXEC: Record<string, Exec> = {
     const summary = String(a.summary ?? '').trim(), title = String(a.next_title ?? '').trim()
     if (!summary || !title) fail('Informe o resumo e o título da próxima cena.')
     const m = mesaOf(ctx.campaignId)
-    addSummary(ctx.campaignId, 'scene', summary, m.scene_id)
+    addSummary(ctx.campaignId, 'scene', summary, m.scene_id, ctx.turnId ?? null)
     const ord = one('SELECT COALESCE(MAX(ord), -1) + 1 o FROM scenes WHERE campaign_id = ?', ctx.campaignId).o
     const id = Number(db.prepare('INSERT INTO scenes (campaign_id, ord, title, read_aloud) VALUES (?,?,?,?)').run(ctx.campaignId, ord, title, a.next_text ?? null).lastInsertRowid)
     saveMesa(ctx.campaignId, { scene_id: id })
@@ -195,12 +195,12 @@ export async function narrate(ctx: Ctx & { turnId: number }, req: NarratorReques
 }
 
 /** Cheap call, no tools: folds the last scene summary into "a história até aqui". */
-export async function rewriteStory(cid: number, provider: Provider): Promise<TurnUsage> {
+export async function rewriteStory(cid: number, provider: Provider, turnId: number | null = null): Promise<TurnUsage> {
   const usage = zero()
   const last = one("SELECT text FROM summaries WHERE campaign_id = ? AND kind = 'scene' ORDER BY id DESC LIMIT 1", cid)?.text ?? ''
   const r = await provider({ system: [{ type: 'text', text: STORY_RULES }], tools: [], messages: [{ role: 'user', content: `História até aqui:\n${story(cid) || '(vazia)'}\n\nCena que acabou:\n${last}` }] })
   addUsage(usage, r.usage)
   const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n').trim()
-  if (text) addSummary(cid, 'story', text)
+  if (text) addSummary(cid, 'story', text, null, turnId)
   return usage
 }

@@ -55,7 +55,7 @@ export const running = (cid: number) => busy.has(cid) || !!one("SELECT id FROM t
 export function recoverStuckTurns() { db.prepare("UPDATE turns SET status = 'error' WHERE status = 'running'").run() }
 recoverStuckTurns()
 
-/** Reverts every log entry carrying turn_id in ids and deletes the facts those turns wrote. Call inside tx. */
+/** Reverts every log entry carrying turn_id in ids and deletes the facts and summaries those turns wrote. Call inside tx. */
 function revertTurns(cid: number, ids: number[]) {
   const q = ids.map(() => '?').join(',')
   for (const row of all(`SELECT * FROM log_entries WHERE campaign_id = ? AND json_extract(data, '$.turn_id') IN (${q}) ORDER BY id DESC`, cid, ...ids)) {
@@ -65,6 +65,7 @@ function revertTurns(cid: number, ids: number[]) {
     else db.prepare('UPDATE log_entries SET data = ? WHERE id = ?').run(JSON.stringify({ ...d, undone: true }), row.id)
   }
   db.prepare(`DELETE FROM facts WHERE turn_id IN (${q})`).run(...ids)
+  db.prepare(`DELETE FROM summaries WHERE turn_id IN (${q})`).run(...ids)
 }
 
 /** Runs one narrated turn (player or NPC) and records it. Throws "O narrador falhou" if the provider throws. */
@@ -77,7 +78,7 @@ async function turn(cid: number, characterId: number | null, who: string, action
     db.prepare("UPDATE turns SET narration = ?, status = 'done', usage = ? WHERE id = ?").run(r.narration, JSON.stringify(r.usage), id)
     tx(() => log(ctx, 'scene', r.narration || '(sem narração)', { type: 'narracao', who, action, usage: r.usage }))
     if (r.sceneClosed) {
-      try { const u = await rewriteStory(cid, provider); tx(() => log(ctx, 'system', 'História até aqui atualizada', { type: 'historia', usage: u })) }
+      try { const u = await rewriteStory(cid, provider, id); tx(() => log(ctx, 'system', 'História até aqui atualizada', { type: 'historia', usage: u })) }
       catch (e) { tx(() => log(ctx, 'system', `Erro do narrador: história não atualizada (${(e as Error).message})`, { type: 'narrador_erro' })) }
     }
     return { id, narration: r.narration, combatStarted: r.combatStarted }

@@ -15,8 +15,8 @@ export function factsFor(campaignId: number, names: string[], limit = 20): { ent
   return rows.sort((a, b) => a.id - b.id).map((r) => ({ entities: parse(r.entities, []), text: r.text }))
 }
 
-export function addSummary(campaignId: number, kind: 'scene' | 'session' | 'story', text: string, sceneId: number | null = null) {
-  db.prepare('INSERT INTO summaries (campaign_id, kind, scene_id, text) VALUES (?,?,?,?)').run(campaignId, kind, sceneId, text)
+export function addSummary(campaignId: number, kind: 'scene' | 'session' | 'story', text: string, sceneId: number | null = null, turnId: number | null = null) {
+  db.prepare('INSERT INTO summaries (campaign_id, kind, scene_id, text, turn_id) VALUES (?,?,?,?,?)').run(campaignId, kind, sceneId, text, turnId)
 }
 
 /** "A história até aqui": the latest story summary. */
