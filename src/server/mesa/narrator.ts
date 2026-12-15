@@ -64,7 +64,7 @@ function bookRules(cid: number, q: string) {
 
 const EXEC: Record<string, Exec> = {
   teste: (ctx, a) => out(OPS.teste(ctx, a)),
-  ataque: (ctx, a) => out(OPS.ataque(ctx, a)),
+  ataque: (ctx, a) => { if (!inCombat(ctx)) fail('Não há combate.'); return out(OPS.ataque(ctx, a)) },
   dano: (ctx, a) => out(inCombat(ctx) ? dano(ctx, a) : pv(ctx, { target: a.target, amount: -positive(a.amount) })),
   cura: (ctx, a) => out(inCombat(ctx) ? cura(ctx, a) : pv(ctx, { target: a.target, amount: positive(a.amount) })),
   condicao: (ctx, a) => { if (!inCombat(ctx)) fail('Condição só vale em combate.'); return out(cond(ctx, { target: a.target, cond: a.cond })) },

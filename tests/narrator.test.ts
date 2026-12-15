@@ -105,6 +105,17 @@ test('dano e cura fora de combate mexem no PV da ficha; dentro, no combatente', 
   assert.deepEqual(cs.map((c: any) => [c.name, c.hp_cur]), [['Ana', 6], ['Bruno', 6], ['Lobo', 3]])
 })
 
+test('depois que o combate acaba, dano vai para a ficha e ataque é erro (não cai no encontro antigo)', async () => {
+  const m = await mesa()
+  const q = fakeProvider([reply.tool('iniciar_combate', { creatures: [{ name: 'Lobo' }] }), reply.text('Luta!')])
+  await narrate({ campaignId: m.camp.id, turnId: m.turn() }, buildContext(m.camp.id, 'Ana', 'x'), q)
+  saveMesa(m.camp.id, { encounter_id: null })
+  const p = fakeProvider([reply.tool('dano', { target: 'Ana', amount: 3 }), reply.tool('ataque', { attacker: 'Ana', target: 'Lobo', skill: 'Luta', dt: 4 }), reply.text('Ai.')])
+  await narrate({ campaignId: m.camp.id, turnId: m.turn() }, buildContext(m.camp.id, 'Ana', 'x'), p)
+  assert.equal((await m.char(m.ana.id)).data.resources.pv.cur, 6)
+  assert.match(JSON.stringify(p.calls[2].messages.at(-1)), /Não há combate/)
+})
+
 test('condicao fora de combate é erro', async () => {
   const m = await mesa()
   const p = fakeProvider([reply.tool('condicao', { target: 'Ana', cond: 'Caído' }), reply.text('.')])

@@ -53,10 +53,11 @@ export interface Comb { id: number; name: string; hp_cur: number; hp_max: number
 export const combatants = (encId: number): Comb[] =>
   all('SELECT * FROM combatants WHERE encounter_id = ? ORDER BY ord, id', encId).map((c) => ({ ...c, conditions: parse(c.conditions, []) }))
 
-/** Active encounter: the one the screen sent, if it belongs to this campaign; otherwise the last one created (same fallback as the browser). */
+/** Active encounter: the one the screen sent, if it belongs to this campaign; otherwise the last one created (same fallback as the browser).
+ *  A narrator turn (turnId set) never falls back: out of combat it must not hit an ended encounter. */
 export function combat(ctx: Ctx) {
   const enc = (ctx.encounterId ? one('SELECT * FROM encounters WHERE id = ? AND campaign_id = ?', ctx.encounterId, ctx.campaignId) : undefined)
-    ?? one('SELECT * FROM encounters WHERE campaign_id = ? ORDER BY id DESC LIMIT 1', ctx.campaignId)
+    ?? (ctx.turnId ? undefined : one('SELECT * FROM encounters WHERE campaign_id = ? ORDER BY id DESC LIMIT 1', ctx.campaignId))
   if (!enc) fail('Nenhum encontro ativo. Crie um no explorador.')
   const rows = combatants(enc.id)
   if (!rows.length) fail('O encontro ativo não tem combatentes.')
