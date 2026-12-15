@@ -9,6 +9,7 @@ import { seedDefaults } from './seed'
 import { crud } from './crud'
 import { mesaRoutes, wsRoute } from './ws'
 // ---- ROUTE IMPORTS (one per module) ----
+import autonomaRoutes from './routes/autonoma'
 import combatRoutes from './routes/combat'
 import booksRoutes from './routes/books'
 import audioRoutes from './routes/audio'
@@ -38,6 +39,7 @@ mesaRoutes(api)
 
 // ---- ROUTE REGISTRATION (one line per module; must come BEFORE crud) ----
 // add `import xRoutes from './routes/x'` at the top, then one line here: xRoutes(api)
+autonomaRoutes(api)
 combatRoutes(api)
 booksRoutes(api)
 audioRoutes(api)

@@ -49,7 +49,7 @@ export function pausar(cid: number, paused: boolean): Mesa {
 
 /** Campaigns with an agir() in flight (turn, story rewrite and NPC turns), so the lock outlives each single turn row. */
 const busy = new Set<number>()
-const running = (cid: number) => busy.has(cid) || !!one("SELECT id FROM turns WHERE campaign_id = ? AND status = 'running'", cid)
+export const running = (cid: number) => busy.has(cid) || !!one("SELECT id FROM turns WHERE campaign_id = ? AND status = 'running'", cid)
 
 /** A crash mid-turn leaves 'running' rows that would lock the table forever; run at server start. */
 export function recoverStuckTurns() { db.prepare("UPDATE turns SET status = 'error' WHERE status = 'running'").run() }

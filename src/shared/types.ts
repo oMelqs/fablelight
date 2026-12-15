@@ -100,3 +100,21 @@ export interface MesaConfig {
 }
 /** Tokens of one turn, summed over every model call in it. */
 export interface TurnUsage { input: number; output: number; cache_read: number; cache_write: number; calls: number }
+
+export interface AutonomaTurno { id: number; character_id: number | null; who: string; action: string | null; narration: string | null; status: 'running' | 'done' | 'error' | 'skipped' | 'undone'; created_at: string }
+export interface AutonomaEstado {
+  config: MesaConfig; paused: boolean; started: boolean; ocupado: boolean
+  vez: { character_id: number; name: string; since: string; prazo: string } | null
+  cena: { title: string; text: string | null } | null
+  combate: { round: number; ativo: string | null; combatentes: { name: string; pc: boolean; hp_cur: number | null; hp_max: number | null; estado: string; conditions: string[] }[] } | null
+  turnos: AutonomaTurno[]
+  historia: string
+  personagens: { id: number; name: string }[]
+  pcs: { id: number; name: string }[]
+  personagem: { id: number; name: string; data: CharacterData } | null
+}
+export interface AutonomaRegistro {
+  turnos: (AutonomaTurno & { usage: Partial<TurnUsage> })[]
+  erros: LogEntry[]
+  total: TurnUsage
+}

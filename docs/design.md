@@ -152,6 +152,14 @@ POST /api/campaigns/:id/acao       { op, args, cmd?, session_id?, encounter_id? 
 POST /api/campaigns/:id/desfazer   desfaz o último efeito com undo → { entry | null }
 POST /api/campaigns/:id/duplicate-creature/:creatureId   copia criatura da biblioteca para a campanha
 GET  /api/mesa  /  POST /api/mesa  estado da tela da TV
+GET  /api/autonoma/:id?personagem=  estado da mesa autônoma (vez, cena, combate, turnos, história, ficha); pula a vez se o prazo estourou
+PUT  /api/autonoma/:id/config       { tom, ambientacao, premissa, ganchos, regras_casa, limites, prazo_horas, recentes, ordem, cena_inicial }
+POST /api/autonoma/:id/iniciar      abre a cena inicial e dá a vez ao primeiro da ordem
+POST /api/autonoma/:id/pausar       { paused }
+POST /api/autonoma/:id/acao         { character_id, text } → { turn_id, narration }; só na vez do personagem
+POST /api/autonoma/:id/desfazer     desfaz o último turno de jogador e os turnos de NPC depois dele
+GET  /api/autonoma/:id/registro     turnos com tokens, erros do narrador e o total de tokens
+WS   /ws                            também { type: 'autonoma', campaign_id } a cada mudança da mesa
 WS   /ws                           broadcast { type: 'mesa', state }
 ```
 
