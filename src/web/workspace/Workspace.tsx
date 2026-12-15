@@ -269,6 +269,8 @@ function Workspace({ cid }: { cid: number }) {
                 <hr />
                 <button role="menuitem" onClick={() => { setMenu(null); nav('/') }}>Todas as campanhas</button>
                 <hr />
+                <button role="menuitem" onClick={() => { setMenu(null); nav(`/c/${cid}/autonoma`) }}>Mesa autônoma</button>
+                <hr />
                 {(['library-bestiary', 'library-books', 'library-audio', 'library-systems'] as const).map((t) => (
                   <button key={t} role="menuitem" onClick={() => { setMenu(null); open({ type: t }) }}>{{ 'library-bestiary': 'Bestiário', 'library-books': 'Livros', 'library-audio': 'Áudio', 'library-systems': 'Sistemas' }[t]}</button>
                 ))}

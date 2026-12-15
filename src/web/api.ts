@@ -26,6 +26,7 @@ export const remove = (table: string, id: number | string) => req<{ ok: true }>(
 /** Generic JSON helpers for non-CRUD routes. */
 export const getJson = <T = any>(url: string) => req<T>('GET', url)
 export const postJson = <T = any>(url: string, body?: unknown) => req<T>('POST', url, body ?? {})
+export const putJson = <T = any>(url: string, body?: unknown) => req<T>('PUT', url, body ?? {})
 
 export async function uploadFile(file: File): Promise<{ path: string }> {
   const fd = new FormData()

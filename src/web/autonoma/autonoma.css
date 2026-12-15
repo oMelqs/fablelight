@@ -25,3 +25,16 @@
 .au-tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--ac); }
 .au-sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 12px; }
 .au-sheet b { color: var(--dim); font-weight: 600; margin-right: 6px; }
+.au-wide { max-width: 860px; }
+.au-form { display: flex; flex-direction: column; gap: 10px; }
+.au-form label { display: flex; flex-direction: column; gap: 4px; } .au-form label > span { font-size: 12.5px; font-weight: 600; color: var(--dim); }
+.au-form input:not([type=checkbox]) { background: var(--bg); border: 1px solid var(--line2); border-radius: 6px; height: 34px; padding: 0 10px; }
+.au-form textarea { font-size: 13.5px; }
+.au-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.au-order { list-style: none; margin: 0; padding: 0; } .au-order li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; }
+.au-order li span { display: flex; gap: 6px; align-items: center; }
+.au-check { flex-direction: row !important; align-items: center; gap: 8px !important; }
+.au-btn.sm { height: 26px; padding: 0 8px; }
+.au-ctl { display: flex; gap: 8px; flex-wrap: wrap; }
+.au-mono { font: 500 12px var(--mono); color: var(--faint); }
+.au-undone { opacity: .45; }
