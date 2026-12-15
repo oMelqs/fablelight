@@ -6,9 +6,10 @@ import { join } from 'node:path'
 
 process.env.RPGTABLE_DB = join(mkdtempSync(join(tmpdir(), 'rpgtable-')), 'rodizio.db')
 const { app } = await import('../src/server/app')
-const { iniciar, agir, tick, pausar, desfazer } = await import('../src/server/mesa/rodizio')
+const { iniciar, agir, tick, pausar, desfazer, recoverStuckTurns } = await import('../src/server/mesa/rodizio')
 const { fakeProvider, reply } = await import('../src/server/mesa/provider')
 const { mesaOf, saveMesa } = await import('../src/server/mesa/state')
+const { db } = await import('../src/server/db')
 const req = (method: string, path: string, body?: unknown) =>
   app.request(path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
 const json = async (r: Response) => r.json() as Promise<any>
@@ -167,4 +168,67 @@ test('desfazer no combate leva junto os turnos de NPC e devolve rodada e ativo',
   const caio = (await json(await req('GET', `/api/combatants?encounter_id=${enc}`))).find((c: any) => c.name === 'Caio')
   assert.equal(caio.hp_cur, 8)
   assert.deepEqual((await m.turns()).map((t) => t.status), ['done', 'done', 'undone', 'undone'])
+})
+
+test('trava segue até o fim: reescrever a história ainda bloqueia ação, desfazer e prazo', async () => {
+  const m = await mesa(1)
+  iniciar(m.cid)
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  const p = fakeProvider(async (r: any, i: number) => {
+    if (i === 0) return reply.tool('encerrar_cena', { summary: 'Fim.', next_title: 'Outra' })
+    if (i === 1) return reply.text('Fim.')
+    await gate
+    return reply.text('História.')
+  }) as any
+  const first = agir(m.cid, m.ana.id, 'sigo', p)
+  await new Promise((r) => setTimeout(r, 20))
+  await assert.rejects(agir(m.cid, m.ana.id, 'outra', narra()), /ainda está narrando/)
+  await assert.rejects(agir(m.cid, m.bruno.id, 'outra', narra()), /ainda está narrando/)
+  assert.throws(() => desfazer(m.cid), /ainda está narrando/)
+  assert.equal(tick(m.cid, Date.now() + 5 * 3600e3), false)
+  release()
+  await first
+  assert.equal(mesaOf(m.cid).cur, m.bruno.id)
+})
+
+test('turno preso em running depois de queda é liberado na recuperação', async () => {
+  const m = await mesa()
+  iniciar(m.cid)
+  db.prepare("INSERT INTO turns (campaign_id, character_id, who, action, status) VALUES (?,?,?,?,'running')").run(m.cid, m.ana.id, 'Ana', 'x')
+  await assert.rejects(agir(m.cid, m.ana.id, 'a', narra()), /ainda está narrando/)
+  recoverStuckTurns()
+  await agir(m.cid, m.ana.id, 'a', narra())
+  assert.deepEqual((await m.turns()).map((t) => t.status), ['error', 'done'])
+})
+
+test('erro do provedor depois de ferramentas desfaz os efeitos do turno', async () => {
+  const m = await mesa()
+  iniciar(m.cid)
+  const p = fakeProvider((r: any, i: number) => {
+    if (i === 0) return reply.tools([['dar_xp', { character: 'Ana', amount: 3 }], ['registrar_fato', { entities: ['Ana'], text: 'treinou' }]])
+    throw new Error('caiu')
+  }) as any
+  await assert.rejects(agir(m.cid, m.ana.id, 'treino', p), /O narrador falhou: caiu/)
+  assert.equal((await m.char(m.ana.id)).data.xp, 0)
+  assert.deepEqual(await json(await req('GET', `/api/facts?campaign_id=${m.cid}`)), [])
+  assert.deepEqual((await m.turns()).map((t) => t.status), ['error'])
+  assert.equal(mesaOf(m.cid).cur, m.ana.id)
+})
+
+test('combate iniciado por quem não é o primeiro não faz o iniciador agir duas vezes na rodada', async () => {
+  const m = await mesa()
+  iniciar(m.cid)
+  await agir(m.cid, m.ana.id, 'a', narra())
+  await agir(m.cid, m.bruno.id, 'luta', fakeProvider([reply.tool('iniciar_combate', { creatures: [{ name: 'Lobo' }] }), reply.text('.')]))
+  assert.equal(mesaOf(m.cid).cur, m.ana.id)
+  await agir(m.cid, m.ana.id, 'a2', narra())
+  assert.equal(mesaOf(m.cid).cur, m.caio.id)
+  await agir(m.cid, m.caio.id, 'c', narra())
+  const enc = await json(await req('GET', `/api/encounters/${mesaOf(m.cid).encounter_id}`))
+  assert.equal(enc.round, 2)
+  assert.equal(mesaOf(m.cid).cur, m.ana.id)
+  assert.deepEqual((await m.turns()).map((t) => t.who), ['Ana', 'Bruno', 'Ana', 'Caio', 'Lobo'])
+  await agir(m.cid, m.ana.id, 'a3', narra())
+  assert.equal(mesaOf(m.cid).cur, m.bruno.id)
 })

@@ -37,7 +37,25 @@ export function pausar(cid: number, paused: boolean): Mesa {
   return r
 }
 
-const running = (cid: number) => !!one("SELECT id FROM turns WHERE campaign_id = ? AND status = 'running'", cid)
+/** Campaigns with an agir() in flight (turn, story rewrite and NPC turns), so the lock outlives each single turn row. */
+const busy = new Set<number>()
+const running = (cid: number) => busy.has(cid) || !!one("SELECT id FROM turns WHERE campaign_id = ? AND status = 'running'", cid)
+
+/** A crash mid-turn leaves 'running' rows that would lock the table forever; run at server start. */
+export function recoverStuckTurns() { db.prepare("UPDATE turns SET status = 'error' WHERE status = 'running'").run() }
+recoverStuckTurns()
+
+/** Reverts every log entry carrying turn_id in ids and deletes the facts those turns wrote. Call inside tx. */
+function revertTurns(cid: number, ids: number[]) {
+  const q = ids.map(() => '?').join(',')
+  for (const row of all(`SELECT * FROM log_entries WHERE campaign_id = ? AND json_extract(data, '$.turn_id') IN (${q}) ORDER BY id DESC`, cid, ...ids)) {
+    const d = parse(row.data, {})
+    if (d.undone) continue
+    if (d.undo) undoEntry(row, cid)
+    else db.prepare('UPDATE log_entries SET data = ? WHERE id = ?').run(JSON.stringify({ ...d, undone: true }), row.id)
+  }
+  db.prepare(`DELETE FROM facts WHERE turn_id IN (${q})`).run(...ids)
+}
 
 /** Runs one narrated turn (player or NPC) and records it. Throws "O narrador falhou" if the provider throws. */
 async function turn(cid: number, characterId: number | null, who: string, action: string, snap: unknown, provider: Provider) {
@@ -56,6 +74,7 @@ async function turn(cid: number, characterId: number | null, who: string, action
   } catch (e) {
     db.prepare("UPDATE turns SET status = 'error' WHERE id = ?").run(id)
     const msg = (e as Error).message
+    tx(() => revertTurns(cid, [id]))
     tx(() => log(ctx, 'system', `Erro do narrador: ${msg}`, { type: 'narrador_erro' }))
     fail(`O narrador falhou: ${msg}`)
   }
@@ -70,7 +89,10 @@ async function passar(cid: number, after: number, combatStarted: boolean, provid
   if (combatStarted) {
     const m = mesaOf(cid)
     const enc = one('SELECT active_id FROM encounters WHERE id = ?', m.encounter_id)
-    step = combatants(m.encounter_id!).find((c) => c.id === enc.active_id)?.character_id === after
+    const rows = combatants(m.encounter_id!)
+    const me = rows.find((c) => c.character_id === after)
+    if (me) db.prepare('UPDATE combatants SET acted = 1 WHERE id = ?').run(me.id)
+    step = me?.id === enc.active_id
   }
   for (let guard = 0; guard < 50; guard++) {
     const m = mesaOf(cid)
@@ -112,11 +134,14 @@ export async function agir(cid: number, characterId: number, text: string, provi
   if (m.cur !== characterId) fail('Não é a sua vez.')
   if (!action) fail('Escreva a ação.')
   if (action.length > 2000) fail('A ação passou de 2000 caracteres.')
-  const t = await turn(cid, characterId, nameOf(cid, characterId), action, snapshot(m), provider)
-  changed(cid)
-  await passar(cid, characterId, t.combatStarted, provider)
-  changed(cid)
-  return { turn_id: t.id, narration: t.narration }
+  busy.add(cid) // before the first await: no await between the running() check and this
+  try {
+    const t = await turn(cid, characterId, nameOf(cid, characterId), action, snapshot(m), provider)
+    changed(cid)
+    await passar(cid, characterId, t.combatStarted, provider)
+    changed(cid)
+    return { turn_id: t.id, narration: t.narration }
+  } finally { busy.delete(cid) }
 }
 
 /** Skips the current player when the deadline passed. Called on every read of the table. */
@@ -145,13 +170,7 @@ export function desfazer(cid: number): number | null {
   const ids = all("SELECT id FROM turns WHERE campaign_id = ? AND id >= ? AND status = 'done'", cid, last.id).map((t) => t.id)
   // ponytail: condições (cond) e a criação de cena/encontro não têm undo no motor; a mesa volta à cena e ao encontro de antes, mas a cena e o encontro novos ficam no banco, sem uso.
   tx(() => {
-    for (const row of all(`SELECT * FROM log_entries WHERE campaign_id = ? AND json_extract(data, '$.turn_id') IN (${ids.map(() => '?').join(',')}) ORDER BY id DESC`, cid, ...ids)) {
-      const d = parse(row.data, {})
-      if (d.undone) continue
-      if (d.undo) undoEntry(row, cid)
-      else db.prepare('UPDATE log_entries SET data = ? WHERE id = ?').run(JSON.stringify({ ...d, undone: true }), row.id)
-    }
-    db.prepare(`DELETE FROM facts WHERE turn_id IN (${ids.map(() => '?').join(',')})`).run(...ids)
+    revertTurns(cid, ids)
     db.prepare(`UPDATE turns SET status = 'undone' WHERE id IN (${ids.map(() => '?').join(',')})`).run(...ids)
     const s = parse(last.snapshot, {})
     if (s.enc) {
