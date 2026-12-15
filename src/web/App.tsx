@@ -8,6 +8,7 @@ import Audio from './pages/Audio'
 import Mesa from './pages/Mesa'
 import Workspace from './workspace/Workspace'
 import NewCampaign from './hub/NewCampaign'
+import Jogar from './autonoma/Jogar'
 import LibraryLayout from './library/LibraryLayout'
 
 // Old per-section campaign URLs now land in the workspace.
@@ -17,6 +18,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/mesa" element={<Mesa />} />
+      <Route path="/jogar/:id" element={<Jogar />} />
+      <Route path="/jogar/:id/:pid" element={<Jogar />} />
       <Route path="/c/:id" element={<Workspace />} />
       <Route path="/c/:id/*" element={<ToWorkspace />} />
       <Route element={<Layout />}>
