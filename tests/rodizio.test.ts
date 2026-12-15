@@ -232,3 +232,17 @@ test('combate iniciado por quem não é o primeiro não faz o iniciador agir dua
   await agir(m.cid, m.ana.id, 'a3', narra())
   assert.equal(mesaOf(m.cid).cur, m.bruno.id)
 })
+
+test('erro do provedor depois de iniciar_combate desfaz o combate e deixa tentar de novo', async () => {
+  const m = await mesa()
+  iniciar(m.cid)
+  const p = fakeProvider((r: any, i: number) => {
+    if (i === 0) return reply.tool('iniciar_combate', { creatures: [{ name: 'Lobo' }] })
+    throw new Error('caiu')
+  }) as any
+  await assert.rejects(agir(m.cid, m.ana.id, 'luta', p), /O narrador falhou: caiu/)
+  assert.equal(mesaOf(m.cid).encounter_id, null)
+  assert.equal(mesaOf(m.cid).cur, m.ana.id)
+  await agir(m.cid, m.ana.id, 'luta', narra())
+  assert.equal(mesaOf(m.cid).cur, m.bruno.id)
+})

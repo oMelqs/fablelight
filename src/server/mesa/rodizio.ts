@@ -20,6 +20,16 @@ function snapshot(m: Mesa) {
     enc: enc && { ...enc, acted: combatants(enc.id).filter((c) => c.acted).map((c) => c.id) } }
 }
 
+/** Puts turn, scene and encounter position back as snapshot() saw them. Call inside tx. */
+function restoreSnapshot(cid: number, s: ReturnType<typeof snapshot>) {
+  if (s.enc) {
+    db.prepare('UPDATE encounters SET round = ?, active_id = ? WHERE id = ?').run(s.enc.round, s.enc.active_id, s.enc.id)
+    db.prepare('UPDATE combatants SET acted = 0 WHERE encounter_id = ?').run(s.enc.id)
+    for (const id of s.enc.acted) db.prepare('UPDATE combatants SET acted = 1 WHERE id = ?').run(id)
+  }
+  saveMesa(cid, { cur: s.cur, scene_id: s.scene_id, encounter_id: s.encounter_id })
+}
+
 export function iniciar(cid: number): Mesa {
   const m = mesaOf(cid)
   if (!order(m).length) fail('Escolha a ordem dos jogadores.')
@@ -74,7 +84,7 @@ async function turn(cid: number, characterId: number | null, who: string, action
   } catch (e) {
     db.prepare("UPDATE turns SET status = 'error' WHERE id = ?").run(id)
     const msg = (e as Error).message
-    tx(() => revertTurns(cid, [id]))
+    tx(() => { revertTurns(cid, [id]); if (snap) restoreSnapshot(cid, snap as ReturnType<typeof snapshot>) })
     tx(() => log(ctx, 'system', `Erro do narrador: ${msg}`, { type: 'narrador_erro' }))
     fail(`O narrador falhou: ${msg}`)
   }
@@ -172,13 +182,8 @@ export function desfazer(cid: number): number | null {
   tx(() => {
     revertTurns(cid, ids)
     db.prepare(`UPDATE turns SET status = 'undone' WHERE id IN (${ids.map(() => '?').join(',')})`).run(...ids)
-    const s = parse(last.snapshot, {})
-    if (s.enc) {
-      db.prepare('UPDATE encounters SET round = ?, active_id = ? WHERE id = ?').run(s.enc.round, s.enc.active_id, s.enc.id)
-      db.prepare('UPDATE combatants SET acted = 0 WHERE encounter_id = ?').run(s.enc.id)
-      for (const id of s.enc.acted) db.prepare('UPDATE combatants SET acted = 1 WHERE id = ?').run(id)
-    }
-    saveMesa(cid, { cur: s.cur, scene_id: s.scene_id, encounter_id: s.encounter_id, since: now() })
+    restoreSnapshot(cid, parse(last.snapshot, {}))
+    saveMesa(cid, { since: now() })
     log({ campaignId: cid }, 'system', `Turno de ${last.who} desfeito`, { type: 'turno_desfeito', turn_id: last.id })
   })
   changed(cid)
