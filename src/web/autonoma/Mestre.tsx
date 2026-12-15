@@ -55,7 +55,7 @@ export default function Mestre() {
         <div className="mesa-row"><button className="mesa-btn pri" onClick={salvar}>Salvar</button></div>
       </section>
       <section className="mesa-box mesa-ctl">
-        <button className="mesa-btn pri" onClick={() => (!s.started || confirm('Recomeçar abre uma cena nova e dá a vez ao primeiro da ordem. Continuar?')) && run(() => postJson(`/api/autonoma/${cid}/iniciar`))}>{s.started ? 'Recomeçar' : 'Começar'}</button>
+        <button className="mesa-btn pri" onClick={() => (!s.started || confirm('Recomeçar abre uma cena nova e dá a vez ao primeiro da ordem. Continuar?')) && run(async () => { await putJson(`/api/autonoma/${cid}/config`, cfg); await postJson(`/api/autonoma/${cid}/iniciar`) })}>{s.started ? 'Recomeçar' : 'Começar'}</button>
         <button className="mesa-btn" disabled={!s.started} onClick={() => run(() => postJson(`/api/autonoma/${cid}/pausar`, { paused: !s.paused }))}>{s.paused ? 'Retomar' : 'Pausar'}</button>
         <button className="mesa-btn" disabled={!s.started || s.ocupado} onClick={() => run(() => postJson(`/api/autonoma/${cid}/desfazer`), 'Turno desfeito.')}>Desfazer último turno</button>
       </section>

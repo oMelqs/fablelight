@@ -14,7 +14,7 @@ Três jogadores, uma exploração e um combate, com o narrador de verdade. Faça
 1. **Preparar.** `mkdir -p /tmp/fl-teste && cp data/rpgtable.db /tmp/fl-teste/rpg.db`. Suba com `RPGTABLE_DB=/tmp/fl-teste/rpg.db npm run dev` (com `ant auth login` feito ou `ANTHROPIC_API_KEY` exportada). Crie uma campanha no sistema Núcleo d4–d12 com três PJs (Ana, Bruno, Caio), com atributos, perícias e PV, e a criatura "Lobo" no bestiário (PV 6, armadura 1, dano 1d6).
    - Conferir: os três PJs e o Lobo aparecem na campanha.
 
-2. **Tela do mestre** (`/c/<id>/autonoma`). Preencha tom, ambientação, premissa, ganchos e limites. Prazo de 24h, ordem Ana, Bruno, Caio, cena inicial "Estrada do norte". Clique em Começar.
+2. **Tela do mestre** (`/c/<id>/autonoma`). Preencha tom, ambientação, premissa, ganchos e limites. Prazo de 24h, ordem Ana, Bruno, Caio, cena inicial "Estrada do norte". Clique em Começar (ele salva o formulário antes de começar; Salvar só grava sem começar).
    - Conferir: a aba de Ana (`/jogar/<id>/<pid>`) diz "Sua vez".
 
 3. **Exploração, uma rodada.** Uma ação por jogador, cada um na sua aba.
