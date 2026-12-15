@@ -16,12 +16,12 @@ export function useEstado(cid: number, pid?: number) {
 }
 
 export function Turno({ t }: { t: AutonomaTurno }) {
-  if (t.status === 'skipped') return <p className="au-skip">Vez de {t.who} pulada (prazo).</p>
+  if (t.status === 'skipped') return <p className="mesa-skip">Vez de {t.who} pulada (prazo).</p>
   return (
-    <article className="au-turn">
-      <header><b>{t.who}</b>{t.status === 'running' && <span className="au-dim"> · narrando…</span>}</header>
-      {t.action && <p className="au-act">{t.action}</p>}
-      {t.narration && <p className="au-nar">{t.narration}</p>}
+    <article className="mesa-turn">
+      <header><b>{t.who}</b>{t.status === 'running' && <span className="mesa-dim"> · narrando…</span>}</header>
+      {t.action && <p className="mesa-act">{t.action}</p>}
+      {t.narration && <p className="mesa-nar">{t.narration}</p>}
     </article>
   )
 }
@@ -36,13 +36,13 @@ export default function Jogar() {
     const last = turnos.map((t) => t.character_id === pid && t.status === 'done').lastIndexOf(true)
     return turnos.slice(last + 1)
   }, [turnos, pid])
-  if (err) return <main className="au"><p className="au-bad">{err}</p></main>
-  if (!s) return <main className="au"><p className="au-dim">Carregando…</p></main>
+  if (err) return <main className="mesa"><p className="mesa-bad">{err}</p></main>
+  if (!s) return <main className="mesa"><p className="mesa-dim">Carregando…</p></main>
   if (!pid) return (
-    <main className="au">
+    <main className="mesa">
       <h1>Quem é você?</h1>
-      <div className="au-pick">{s.personagens.map((p) => <Link key={p.id} className="au-btn" to={`/jogar/${cid}/${p.id}`}>{p.name}</Link>)}</div>
-      {!s.personagens.length && <p className="au-dim">O mestre ainda não escolheu a ordem dos jogadores.</p>}
+      <div className="mesa-pick">{s.personagens.map((p) => <Link key={p.id} className="mesa-btn" to={`/jogar/${cid}/${p.id}`}>{p.name}</Link>)}</div>
+      {!s.personagens.length && <p className="mesa-dim">O mestre ainda não escolheu a ordem dos jogadores.</p>}
     </main>
   )
   const mine = s.vez?.character_id === pid
@@ -56,46 +56,46 @@ export default function Jogar() {
   }
   const d = s.personagem?.data
   return (
-    <main className="au">
-      <header className="au-top">
-        <div><h1>{s.personagem?.name ?? '?'}</h1>{s.cena && <p className="au-dim">{s.cena.title}</p>}</div>
-        <span className={'au-tag' + (mine && !s.paused ? ' on' : '')}>{status}</span>
+    <main className="mesa">
+      <header className="mesa-top">
+        <div><h1>{s.personagem?.name ?? '?'}</h1>{s.cena && <p className="mesa-dim">{s.cena.title}</p>}</div>
+        <span className={'mesa-tag' + (mine && !s.paused ? ' on' : '')}>{status}</span>
       </header>
-      {mine && s.vez && !s.paused && <p className="au-dim au-small">Prazo: {hora(s.vez.prazo)}</p>}
-      {s.cena?.text && !desde.length && <p className="au-nar">{s.cena.text}</p>}
+      {mine && s.vez && !s.paused && <p className="mesa-dim mesa-small">Prazo: {hora(s.vez.prazo)}</p>}
+      {s.cena?.text && !desde.length && <p className="mesa-nar">{s.cena.text}</p>}
       {desde.length > 0 && <section><h2>Desde a sua última vez</h2>{desde.map((t) => <Turno key={t.id} t={t} />)}</section>}
       {s.combate && (
-        <section className="au-box">
+        <section className="mesa-box">
           <h2>Combate · rodada {s.combate.round}</h2>
-          <ul className="au-comb">{s.combate.combatentes.map((c) => (
+          <ul className="mesa-comb">{s.combate.combatentes.map((c) => (
             <li key={c.name} className={c.name === s.combate!.ativo ? 'on' : ''}>
               <span>{c.name}</span>
-              <span className="au-dim">{c.pc ? `${c.hp_cur}/${c.hp_max} PV` : c.estado}{c.conditions.map((x) => <i key={x} className="au-cond">{x}</i>)}</span>
+              <span className="mesa-dim">{c.pc ? `${c.hp_cur}/${c.hp_max} PV` : c.estado}{c.conditions.map((x) => <i key={x} className="mesa-cond">{x}</i>)}</span>
             </li>))}</ul>
         </section>
       )}
-      <section className="au-box">
+      <section className="mesa-box">
         <label htmlFor="acao"><h2>Sua ação</h2></label>
         <textarea id="acao" rows={4} value={text} disabled={!can} placeholder={can ? 'O que você faz?' : ''} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() }} />
-        <div className="au-row"><button className="au-btn pri" disabled={!can || !text.trim()} onClick={send}>{sending ? 'Narrando…' : 'Agir'}</button></div>
-        {sendErr && <p className="au-bad">{sendErr}</p>}
+        <div className="mesa-row"><button className="mesa-btn pri" disabled={!can || !text.trim()} onClick={send}>{sending ? 'Narrando…' : 'Agir'}</button></div>
+        {sendErr && <p className="mesa-bad">{sendErr}</p>}
       </section>
-      <nav className="au-tabs" role="tablist">
+      <nav className="mesa-tabs" role="tablist">
         {([['ficha', 'Ficha'], ['inv', 'Inventário'], ['hist', 'Histórico']] as const).map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>))}
       </nav>
       {tab === 'ficha' && d && (
-        <section className="au-box au-sheet">
+        <section className="mesa-box mesa-sheet">
           {Object.entries(d.resources ?? {}).map(([k, r]) => <p key={k}><b>{k.toUpperCase()}</b> {r.cur}/{r.max}</p>)}
           {Object.entries({ ...d.attributes, ...d.skills }).map(([k, v]) => <p key={k}><b>{k}</b> d{v}</p>)}
           <p><b>XP</b> {d.xp ?? 0}</p>
         </section>
       )}
-      {tab === 'inv' && <section className="au-box">{d?.inventory?.length ? <ul>{d.inventory.map((i) => <li key={i.name}>{i.qty}× {i.name}{i.notes ? ` — ${i.notes}` : ''}</li>)}</ul> : <p className="au-dim">Vazio</p>}</section>}
+      {tab === 'inv' && <section className="mesa-box">{d?.inventory?.length ? <ul>{d.inventory.map((i) => <li key={i.name}>{i.qty}× {i.name}{i.notes ? ` — ${i.notes}` : ''}</li>)}</ul> : <p className="mesa-dim">Vazio</p>}</section>}
       {tab === 'hist' && (
         <section>
-          {s.historia && <article className="au-box"><h2>A história até aqui</h2><p className="au-nar">{s.historia}</p></article>}
+          {s.historia && <article className="mesa-box"><h2>A história até aqui</h2><p className="mesa-nar">{s.historia}</p></article>}
           {turnos.map((t) => <Turno key={t.id} t={t} />)}
         </section>
       )}

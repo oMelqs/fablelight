@@ -19,8 +19,8 @@ export default function Mestre() {
   useEffect(() => { loadReg(); getJson<{ name: string }>(`/api/campaigns/${cid}`).then((c) => setNome(c.name), () => {}) }, [cid])
   useWs((m) => { if (m.type === 'autonoma' && m.campaign_id === cid) loadReg() })
   useEffect(() => { if (s && !cfg) setCfg(s.config) }, [s, cfg])
-  if (err) return <main className="au au-wide"><p className="au-bad">{err}</p></main>
-  if (!s || !cfg) return <main className="au au-wide"><p className="au-dim">Carregando…</p></main>
+  if (err) return <main className="mesa mesa-wide"><p className="mesa-bad">{err}</p></main>
+  if (!s || !cfg) return <main className="mesa mesa-wide"><p className="mesa-dim">Carregando…</p></main>
   const ordem = cfg.ordem ?? []
   const set = (patch: Partial<MesaConfig>) => { setCfg({ ...cfg, ...patch }); setMsg('') }
   const move = (id: number, d: -1 | 1) => { const o = [...ordem], i = o.indexOf(id), j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; set({ ordem: o }) }
@@ -28,47 +28,47 @@ export default function Mestre() {
   const salvar = () => run(() => putJson(`/api/autonoma/${cid}/config`, cfg), 'Salvo.')
   const status = s.paused ? 'Pausada' : s.ocupado ? 'Narrando…' : !s.started ? 'Não começou' : `Vez de ${s.vez?.name}`
   return (
-    <main className="au au-wide">
-      <header className="au-top">
+    <main className="mesa mesa-wide">
+      <header className="mesa-top">
         <div><h1>Mesa autônoma · {nome}</h1><Link to={`/c/${cid}`}>Voltar à campanha</Link></div>
-        <span className="au-tag on">{status}</span>
+        <span className="mesa-tag on">{status}</span>
       </header>
-      <section className="au-box au-form">
+      <section className="mesa-box mesa-form">
         <h2>Campanha</h2>
         {TEXTOS.map(([k, l]) => <label key={k}><span>{l}</span><textarea rows={2} value={(cfg[k] as string) ?? ''} onChange={(e) => set({ [k]: e.target.value })} /></label>)}
-        <div className="au-row2">
+        <div className="mesa-row2">
           <label><span>Prazo por turno (horas)</span><input type="number" min={1} value={cfg.prazo_horas ?? 24} onChange={(e) => set({ prazo_horas: Number(e.target.value) })} /></label>
           <label><span>Turnos recentes no contexto</span><input type="number" min={1} max={20} value={cfg.recentes ?? 6} onChange={(e) => set({ recentes: Number(e.target.value) })} /></label>
         </div>
         <label><span>Cena inicial: título</span><input value={cfg.cena_inicial?.title ?? ''} onChange={(e) => set({ cena_inicial: { ...cfg.cena_inicial, title: e.target.value } })} /></label>
         <label><span>Cena inicial: texto</span><textarea rows={3} value={cfg.cena_inicial?.text ?? ''} onChange={(e) => set({ cena_inicial: { ...cfg.cena_inicial, text: e.target.value } })} /></label>
         <h2>Ordem dos jogadores</h2>
-        <ul className="au-order">{s.pcs.map((p) => {
+        <ul className="mesa-order">{s.pcs.map((p) => {
           const i = ordem.indexOf(p.id)
           return (
             <li key={p.id}>
-              <label className="au-check"><input type="checkbox" checked={i >= 0} onChange={(e) => set({ ordem: e.target.checked ? [...ordem, p.id] : ordem.filter((x) => x !== p.id) })} />{i >= 0 ? `${i + 1}. ` : ''}{p.name}</label>
-              {i >= 0 && <span><button className="au-btn sm" aria-label={`Subir ${p.name}`} onClick={() => move(p.id, -1)}>↑</button><button className="au-btn sm" aria-label={`Descer ${p.name}`} onClick={() => move(p.id, 1)}>↓</button><a href={`/jogar/${cid}/${p.id}`} target="_blank" rel="noreferrer">Abrir a aba de {p.name}</a></span>}
+              <label className="mesa-check"><input type="checkbox" checked={i >= 0} onChange={(e) => set({ ordem: e.target.checked ? [...ordem, p.id] : ordem.filter((x) => x !== p.id) })} />{i >= 0 ? `${i + 1}. ` : ''}{p.name}</label>
+              {i >= 0 && <span><button className="mesa-btn sm" aria-label={`Subir ${p.name}`} onClick={() => move(p.id, -1)}>↑</button><button className="mesa-btn sm" aria-label={`Descer ${p.name}`} onClick={() => move(p.id, 1)}>↓</button><a href={`/jogar/${cid}/${p.id}`} target="_blank" rel="noreferrer">Abrir a aba de {p.name}</a></span>}
             </li>)
         })}</ul>
-        {!s.pcs.length && <p className="au-dim">A campanha não tem personagens de jogador.</p>}
-        <div className="au-row"><button className="au-btn pri" onClick={salvar}>Salvar</button></div>
+        {!s.pcs.length && <p className="mesa-dim">A campanha não tem personagens de jogador.</p>}
+        <div className="mesa-row"><button className="mesa-btn pri" onClick={salvar}>Salvar</button></div>
       </section>
-      <section className="au-box au-ctl">
-        <button className="au-btn pri" onClick={() => (!s.started || confirm('Recomeçar abre uma cena nova e dá a vez ao primeiro da ordem. Continuar?')) && run(() => postJson(`/api/autonoma/${cid}/iniciar`))}>{s.started ? 'Recomeçar' : 'Começar'}</button>
-        <button className="au-btn" disabled={!s.started} onClick={() => run(() => postJson(`/api/autonoma/${cid}/pausar`, { paused: !s.paused }))}>{s.paused ? 'Retomar' : 'Pausar'}</button>
-        <button className="au-btn" disabled={!s.started || s.ocupado} onClick={() => run(() => postJson(`/api/autonoma/${cid}/desfazer`), 'Turno desfeito.')}>Desfazer último turno</button>
+      <section className="mesa-box mesa-ctl">
+        <button className="mesa-btn pri" onClick={() => (!s.started || confirm('Recomeçar abre uma cena nova e dá a vez ao primeiro da ordem. Continuar?')) && run(() => postJson(`/api/autonoma/${cid}/iniciar`))}>{s.started ? 'Recomeçar' : 'Começar'}</button>
+        <button className="mesa-btn" disabled={!s.started} onClick={() => run(() => postJson(`/api/autonoma/${cid}/pausar`, { paused: !s.paused }))}>{s.paused ? 'Retomar' : 'Pausar'}</button>
+        <button className="mesa-btn" disabled={!s.started || s.ocupado} onClick={() => run(() => postJson(`/api/autonoma/${cid}/desfazer`), 'Turno desfeito.')}>Desfazer último turno</button>
       </section>
-      {msg && <p className="au-dim">{msg}</p>}{bad && <p className="au-bad">{bad}</p>}
+      {msg && <p className="mesa-dim">{msg}</p>}{bad && <p className="mesa-bad">{bad}</p>}
       {reg && (
         <section>
           <h2>Registro</h2>
-          <p className="au-mono">Tokens: {fmt(reg.total.input)} entrada · {fmt(reg.total.output)} saída · {fmt(reg.total.cache_read)} cache lido · {fmt(reg.total.cache_write)} cache escrito · {fmt(reg.total.calls)} chamadas</p>
-          {reg.erros.length > 0 && <div className="au-box"><h2>Erros do narrador</h2>{reg.erros.map((e) => <p key={e.id} className="au-bad au-small">{new Date(e.created_at).toLocaleString('pt-BR')} · {e.text}</p>)}</div>}
+          <p className="mesa-mono">Tokens: {fmt(reg.total.input)} entrada · {fmt(reg.total.output)} saída · {fmt(reg.total.cache_read)} cache lido · {fmt(reg.total.cache_write)} cache escrito · {fmt(reg.total.calls)} chamadas</p>
+          {reg.erros.length > 0 && <div className="mesa-box"><h2>Erros do narrador</h2>{reg.erros.map((e) => <p key={e.id} className="mesa-bad mesa-small">{new Date(e.created_at).toLocaleString('pt-BR')} · {e.text}</p>)}</div>}
           {reg.turnos.map((t) => (
-            <div key={t.id} className={t.status === 'undone' ? 'au-undone' : ''}>
+            <div key={t.id} className={t.status === 'undone' ? 'mesa-undone' : ''}>
               <Turno t={t} />
-              <p className="au-mono">{{ done: '', running: 'narrando', error: 'erro', skipped: 'pulado', undone: 'desfeito' }[t.status]} {t.usage.calls ? `· ${fmt(t.usage.input)} in · ${fmt(t.usage.output)} out · ${fmt(t.usage.cache_read)} cache` : ''}</p>
+              <p className="mesa-mono">{{ done: '', running: 'narrando', error: 'erro', skipped: 'pulado', undone: 'desfeito' }[t.status]} {t.usage.calls ? `· ${fmt(t.usage.input)} in · ${fmt(t.usage.output)} out · ${fmt(t.usage.cache_read)} cache` : ''}</p>
             </div>))}
         </section>
       )}
